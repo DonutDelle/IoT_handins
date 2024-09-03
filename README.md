@@ -1,7 +1,5 @@
 # Milestone1 Sensing First
 ## Getting Started
 ```
-git remote add origin https://gitlab.au.dk/nurse-redheart1/milestone1-sensing-first.git
-git branch -M main
-git push -uf origin main
+In order to change the backlight press enter. Open and start the program via UIflow 2.0.
 ```
