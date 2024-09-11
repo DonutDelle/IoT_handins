@@ -1,0 +1,1 @@
+Use vscode live server to host website. Import project file and run on device to run.
