@@ -1,0 +1,14 @@
+services:
+  python-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    network_mode: "bridge"
+    ports:
+      - "80:5000"
+      - "8883:8883"
+    environment:
+      - BROKER_URL=${BROKER_URL}
+      - BROKER_PORT=${BROKER_PORT}
+      - MQTT_USER=${MQTT_USER}
+      - MQTT_PASS=${MQTT_PASS}
