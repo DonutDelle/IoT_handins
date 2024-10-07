@@ -3,7 +3,7 @@
 ## Website
 The website now uses our own API hosted on DigitalOcean to fetch the data.
 
-Deploy it using the Vs Code live server extension.
+The website is deployed using docker compose, and can now be accessed at http://138.68.126.133/
 
 ## API
 For our API, we are using a simple DigitalOcean droplet hosted at 138.68.126.133 
