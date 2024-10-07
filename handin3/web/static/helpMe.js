@@ -12,8 +12,6 @@ function getValue(type) {
             return json[type]
         })
         .then((value) => {
-            console.log(value);
-
             if (type == "tvoc") {
                 document.getElementById("tvoccur").innerText = value
                 tvoc_min = Math.min(value, tvoc_min)
@@ -31,7 +29,7 @@ function getValue(type) {
     )
 }
 
-setInterval(getValue("co2"), 5000);
-setInterval(getValue("tvoc"), 5000);
+setInterval(getValue, 5000, "co2");
+setInterval(getValue, 5000, "tvoc");
 getValue("co2")
 getValue("tvoc")
