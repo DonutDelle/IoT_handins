@@ -5,6 +5,8 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY src ./src
+COPY app.py app.py
+COPY static ./static
+COPY templates ./templates
 
-CMD [ "python", "./src/app.py" ]
+CMD [ "python", "./app.py" ]

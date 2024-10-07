@@ -35,6 +35,9 @@ def get_env(path: Sensor):
     else:
         return {}, HTTPStatus.NOT_FOUND
         
+@app.route('/') 
+def send_static():
+    return flask.render_template('index.html')
     
 def init_mqtt():
     def mqtt_message_callback(client, userdata, msg):
