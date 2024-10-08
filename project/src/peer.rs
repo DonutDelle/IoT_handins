@@ -1,11 +1,9 @@
-use serde::{Deserialize, Serialize};
+use color_eyre::eyre::Result;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::str;
 use std::sync::{Arc, Mutex};
-use tokio::io::AsyncRead;
-use tokio::io::BufReader;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use uuid::Uuid;
 
@@ -13,44 +11,42 @@ use crate::messages::*;
 
 #[derive(Debug)]
 pub struct Peer {
-    pub peer_set: Arc<Mutex<HashMap<Uuid, SocketAddr>>>,
+    pub peer_set: Mutex<HashMap<Uuid, SocketAddr>>,
     id: Uuid,
 }
 
 impl Peer {
     pub fn new() -> Peer {
         Peer {
-            peer_set: Arc::new(Mutex::new(HashMap::new())),
+            peer_set: Mutex::new(HashMap::new()),
             id: Uuid::new_v4(),
         }
     }
 
     pub async fn start(self: Arc<Self>) {
-        self.listen().await;
+        let _ = self.listen().await;
     }
 
-    async fn listen(self: Arc<Self>) {
-        let listener: TcpListener = TcpListener::bind("127.0.0.1:9999")
-            .await
-            .expect("Failed to bind to address");
+    async fn listen(self: Arc<Self>) -> Result<()> {
+        let listener: TcpListener = TcpListener::bind("127.0.0.1:9999").await?;
 
         loop {
-            let (mut socket, addr): (TcpStream, SocketAddr) = listener.accept().await.unwrap();
+            let (socket, addr): (TcpStream, SocketAddr) = listener.accept().await?;
             println!("Accepted connection from: {}", addr);
             let peer_handler = self.clone();
             tokio::spawn(async move {
-                peer_handler.handle_socket(socket).await;
+                let _ = peer_handler.handle_socket(socket).await;
             });
         }
     }
 
-    pub async fn connect(&self, ip: &str, port: u16) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn connect(&self, ip: &str, port: u16) -> Result<()> {
         let addr = SocketAddr::new(ip.parse()?, port);
 
         let socket = TcpSocket::new_v4()?;
         let mut stream = socket.connect(addr).await?;
 
-        let serialized = serde_json::to_string(&self.id).unwrap();
+        let serialized = serde_json::to_string(&self.id)?;
         let dto = MessageDTO {
             message_type: MessageType::Connect,
             payload: serialized,
@@ -58,36 +54,40 @@ impl Peer {
 
         let msg = serde_json::to_string(&dto)?;
 
-        stream.write_all(&msg.into_bytes()).await?;
+        stream.write_all(&msg.clone().into_bytes()).await?;
         stream.write_all(b"\n").await?;
 
         Ok(())
     }
 
-    async fn handle_socket(self: Arc<Self>, mut socket: TcpStream) {
+    async fn handle_socket(self: Arc<Self>, mut socket: TcpStream) -> Result<()> {
         let mut buf = String::new();
-        let peer_addr = socket.peer_addr().unwrap();
+        let peer_addr = socket.peer_addr()?;
         let mut reader = BufReader::new(&mut socket);
 
         loop {
-
-            let bytes_read = reader
-                .read_line(&mut buf)
-                .await
-                .expect("Failed to read data");
-
-            if bytes_read == 0 {
+            if let Ok(0) = reader.read_line(&mut buf).await {
                 println!("Connection closed by peer: {}", peer_addr);
-                break;
+                return Ok(());
             }
 
-            let msg: MessageDTO = serde_json::from_str(&buf).unwrap();
+            let msg: MessageDTO = match serde_json::from_str(&buf) {
+                Ok(msg) => msg,
+                Err(e) => {
+                    println!("Failed to parse message. Reason: {}, message: {}", e, buf);
+                    continue;
+                }
+            };
+
+            println!("Received message of type {:?}", msg.message_type);
 
             match msg.message_type {
                 MessageType::Connect => {
-                    let uuid: Uuid = serde_json::from_str(&msg.payload).unwrap();
-                    self.peer_set.lock().unwrap().insert(uuid, peer_addr);
-                    println!("Peer set: {:?}", self.peer_set.lock().unwrap());
+                    let uuid: Uuid = serde_json::from_str(&msg.payload)?;
+                    self.peer_set
+                        .lock()
+                        .expect("Could not get peer set lock")
+                        .insert(uuid, peer_addr);
                 }
             }
         }

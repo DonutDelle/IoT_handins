@@ -1,19 +1,21 @@
+use color_eyre::eyre::Result;
 use std::sync::Arc;
 
-mod peer;
 mod messages;
+mod peer;
 use peer::Peer;
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<()> {
+    color_eyre::install()?;
+
     let p1 = Arc::new(Peer::new());
     let p = p1.clone();
     tokio::spawn(async move {
         p.start().await;
     });
-    // p1.start().await;
-    // println!("here");
-    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+
+    // tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
 
     for _ in 0..1 {
         let p = Arc::new(Peer::new());
@@ -24,6 +26,7 @@ async fn main() {
         });
     }
 
-    tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
-    dbg!(&p1.peer_set);
+    tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
+    println!("Peer set: {:?}", p1.peer_set.lock().unwrap());
+    Ok(())
 }
