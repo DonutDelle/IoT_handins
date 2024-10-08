@@ -4,7 +4,8 @@ use std::net::SocketAddr;
 use std::str;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::net::{TcpListener, TcpStream};
+use tracing::{instrument, debug, error, info, warn};
 use uuid::Uuid;
 
 use crate::messages::*;
@@ -27,12 +28,13 @@ impl Peer {
         let _ = self.listen().await;
     }
 
+    #[instrument(skip_all, fields(peer_id = %self.id))]
     async fn listen(self: Arc<Self>) -> Result<()> {
         let listener: TcpListener = TcpListener::bind("127.0.0.1:9999").await?;
 
         loop {
             let (socket, addr): (TcpStream, SocketAddr) = listener.accept().await?;
-            println!("Accepted connection from: {}", addr);
+            debug!("Accepted connection from: {}", addr);
             let peer_handler = self.clone();
             tokio::spawn(async move {
                 let _ = peer_handler.handle_socket(socket).await;
@@ -40,6 +42,7 @@ impl Peer {
         }
     }
 
+    #[instrument(skip_all, fields(peer_id = %self.id))]
     pub async fn connect(&self, ip: &str, port: u16) -> Result<()> {
         let addr = SocketAddr::new(ip.parse()?, port);
 
@@ -48,7 +51,9 @@ impl Peer {
             match TcpStream::connect(&addr).await {
                 Ok(stream) => break Ok(stream),
                 e @ Err(_) => {
-                    if retries > 3 {break e};
+                    if retries > 3 {
+                        break e;
+                    };
                     retries += 1;
                     tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
                 }
@@ -69,6 +74,7 @@ impl Peer {
         Ok(())
     }
 
+    #[instrument(skip_all, fields(peer_id = %self.id))]
     async fn handle_socket(self: Arc<Self>, mut socket: TcpStream) -> Result<()> {
         let mut buf = String::new();
         let peer_addr = socket.peer_addr()?;
@@ -76,19 +82,19 @@ impl Peer {
 
         loop {
             if let Ok(0) = reader.read_line(&mut buf).await {
-                println!("Connection closed by peer: {}", peer_addr);
+                warn!("Connection closed by peer: {}", peer_addr);
                 return Ok(());
             }
 
             let msg: MessageDTO = match serde_json::from_str(&buf) {
                 Ok(msg) => msg,
                 Err(e) => {
-                    println!("Failed to parse message. Reason: {}, message: {}", e, buf);
+                    error!("Failed to parse message. Reason: {}, message: {}", e, buf);
                     continue;
                 }
             };
 
-            println!("Received message of type {:?}", msg.message_type);
+            info!("Received message: {:?}", msg.message_type);
 
             match msg.message_type {
                 MessageType::Connect => {
