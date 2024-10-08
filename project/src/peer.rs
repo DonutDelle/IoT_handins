@@ -43,8 +43,17 @@ impl Peer {
     pub async fn connect(&self, ip: &str, port: u16) -> Result<()> {
         let addr = SocketAddr::new(ip.parse()?, port);
 
-        let socket = TcpSocket::new_v4()?;
-        let mut stream = socket.connect(addr).await?;
+        let mut retries = 0;
+        let mut stream = loop {
+            match TcpStream::connect(&addr).await {
+                Ok(stream) => break Ok(stream),
+                e @ Err(_) => {
+                    if retries > 3 {break e};
+                    retries += 1;
+                    tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
+                }
+            }
+        }?;
 
         let serialized = serde_json::to_string(&self.id)?;
         let dto = MessageDTO {
