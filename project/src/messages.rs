@@ -1,13 +1,10 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use std::net::SocketAddr;
 
 #[derive(Serialize, Deserialize, Debug)]
-pub enum MessageType {
-    Connect,
+pub enum Message {
+    Connect(Uuid), // Sender's ID
     GetPeerList,
-}
-
-#[derive(Serialize, Deserialize, Debug)]
-pub struct MessageDTO {
-    pub message_type: MessageType,
-    pub payload: String,
+    PeerListResponse(Vec<(Uuid,SocketAddr)>),
 }

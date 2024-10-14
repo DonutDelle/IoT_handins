@@ -1,13 +1,14 @@
 use color_eyre::eyre::Result;
 use std::sync::Arc;
-use tracing::{debug, error, info, warn, span};
-use tracing_subscriber::fmt::time::OffsetTime;
-use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 use time::macros::format_description;
+use tracing::info;
+use tracing_subscriber::filter::{EnvFilter, LevelFilter};
+use tracing_subscriber::fmt::time::OffsetTime;
 
 use time::UtcOffset;
 
 mod messages;
+mod network;
 mod peer;
 use peer::Peer;
 
@@ -18,7 +19,10 @@ fn setup_tracing() {
         .from_env_lossy();
 
     let offset = UtcOffset::current_local_offset().expect("should get local offset!");
-    let timer = OffsetTime::new(offset, format_description!("[minute]:[second].[subsecond digits:4]"));
+    let timer = OffsetTime::new(
+        offset,
+        format_description!("[minute]:[second].[subsecond digits:4]"),
+    );
     let subscriber = tracing_subscriber::fmt()
         .with_env_filter(env_filter)
         .with_timer(timer)
@@ -50,8 +54,8 @@ async fn run() -> Result<()> {
     }
 
     tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
-    info!("Peer set: {:?}", p1.peer_set.lock().unwrap());
-        
+    info!("Peer set: {:?}", p1.peer_set.lock().await);
+
     Ok(())
 }
 
