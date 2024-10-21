@@ -38,10 +38,11 @@ fn setup_tracing() {
 async fn run() -> Result<()> {
     let p1 = Arc::new(Peer::new());
     let p = p1.clone();
-    p.start().await?;
+    p.start(9999).await?;
 
     for _ in 0..1 {
         let p = Arc::new(Peer::new());
+        p.clone().start(8888).await?;
         tokio::spawn(async move {
             p.connect("127.0.0.1", 9999)
                 .await
@@ -49,7 +50,7 @@ async fn run() -> Result<()> {
         });
     }
 
-    tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(2500)).await;
     info!("Peer set: {:?}", p1.peer_set.lock().await);
 
     Ok(())
