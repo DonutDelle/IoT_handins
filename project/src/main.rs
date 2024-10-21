@@ -38,11 +38,7 @@ fn setup_tracing() {
 async fn run() -> Result<()> {
     let p1 = Arc::new(Peer::new());
     let p = p1.clone();
-    tokio::spawn(async move {
-        p.start().await;
-    });
-
-    // tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
+    p.start().await?;
 
     for _ in 0..1 {
         let p = Arc::new(Peer::new());
