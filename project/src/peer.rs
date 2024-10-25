@@ -3,10 +3,11 @@ use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use tracing::{info, instrument};
+use tracing::{error, info, instrument, debug};
 use uuid::Uuid;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Receiver;
+use tokio::net::TcpStream;
 
 use crate::messages::*;
 use crate::network::SocketHandler;
@@ -16,36 +17,38 @@ pub struct Peer {
     pub peer_set: Mutex<HashSet<Uuid>>,
     id: Uuid,
     socket_handler: Mutex<SocketHandler>,
-    rx: Mutex<Receiver<(Message, SocketAddr)>>,
+    rx: Mutex<Receiver<ChannelMsg>>,
+    listen_addr: SocketAddr
 }
 
 impl Peer {
-    pub fn new() -> Peer {
-        let (tx, rx) = mpsc::channel(32);
+    pub fn new(listen_port: u16) -> Peer {
+        let (
+            tx, 
+            rx
+        ) = mpsc::channel(32);
         let id = Uuid::new_v4();
+        let listen_addr = SocketAddr::new("127.0.0.1".parse().unwrap(), listen_port);
         Peer {
             peer_set: Mutex::new(HashSet::new()),
             id,
             socket_handler: Mutex::new(SocketHandler::new(tx)),
-            rx: Mutex::new(rx)
+            rx: Mutex::new(rx),
+            listen_addr
         }
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn start(self: Arc<Self>, port: u16) -> Result<()> {
-        let listen_addr = SocketAddr::new("127.0.0.1".parse().unwrap(), port);
-
+    pub async fn start(self: Arc<Self>) -> Result<()> {
         let clone = self.clone();
-
         clone.socket_handler
             .lock()
             .await
-            .listen(&listen_addr).await?;
+            .listen(&self.listen_addr).await?;
 
         tokio::spawn(async move {
             self.handle_channel().await
         });
-        
         
         Ok(())
     }
@@ -56,8 +59,7 @@ impl Peer {
 
         let mut sh = self.socket_handler.lock().await;
         sh.connect(&addr).await?;
-        sh.send(Message::Connect(self.id), &addr).await?;
-
+        sh.send(Message::Connect(self.id, self.listen_addr), &addr).await?;
         Ok(())
     }
 
@@ -75,12 +77,14 @@ impl Peer {
 
     #[instrument(skip_all, fields(id = %self.id))]
     async fn handle_message(self: Arc<Self>, msg: Message, sender: &SocketAddr) -> Result<()> {
-        info!("Handling {:?}", msg);
+        info!("Handling message: {:?}", msg);
         match msg {
-            Message::Connect(uuid) => {
-                self.socket_handler.lock().await.add_peer(&uuid, sender).await;
-                self.peer_set.lock().await.insert(uuid);
-                info!("Done with connect");
+            Message::Connect(uuid, listen_addr) => {
+                if let Err(e) = self.socket_handler.lock().await.add_peer(&uuid, listen_addr).await {
+                    error!("Failed to add peer: {} at addr {}: {}", uuid, sender, e);
+                } else {
+                    self.peer_set.lock().await.insert(uuid);
+                }
             }
             Message::GetPeerList => {
                 self.socket_handler
@@ -96,8 +100,11 @@ impl Peer {
             }
             Message::PeerListResponse(peers) => {
                 for (uuid, sender) in peers.iter() {
-                    self.socket_handler.lock().await.add_peer(uuid, sender).await;
-                    self.peer_set.lock().await.insert(*uuid);
+                    if let Err(e) = self.socket_handler.lock().await.add_peer(uuid, *sender).await {
+                        error!("Failed to add peer: {} at addr {}: {}", uuid, sender, e);
+                    } else {
+                        self.peer_set.lock().await.insert(*uuid);
+                    }
                 }
             }
         }

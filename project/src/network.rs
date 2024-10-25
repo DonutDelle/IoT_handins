@@ -13,11 +13,11 @@ use crate::messages::*;
 pub struct SocketHandler {
     socket_map: HashMap<SocketAddr, TcpStream>,
     id_map: HashMap<Uuid, SocketAddr>,
-    tx: Sender<(Message, SocketAddr)>,
+    tx: Sender<ChannelMsg>,
 }
 
 impl SocketHandler {
-    pub fn new(return_channel: Sender<(Message, SocketAddr)>) -> Self {
+    pub fn new(return_channel: Sender<ChannelMsg>) -> Self {
         SocketHandler {
             socket_map: HashMap::new(),
             id_map: HashMap::new(),
@@ -26,13 +26,16 @@ impl SocketHandler {
     }
 
     #[instrument(skip_all)]
-    pub async fn add_peer(&mut self, id: &Uuid, socket_addr: &SocketAddr) {
-        if !self.socket_map.contains_key(socket_addr) {
-            let _ = self.connect(socket_addr).await;
-        }
-        self.id_map.insert(*id, *socket_addr);
+    pub async fn add_peer(&mut self, id: &Uuid, listen_addr: SocketAddr) -> Result<()> {
+        debug!("Connecting to {}", listen_addr);
+        // if !self.socket_map.contains_key(listen_addr) {
+        //     self.connect(listen_addr).await?
+        // }
+        self.id_map.insert(*id, listen_addr);
+        //self.socket_map.insert(listen_addr, v);
         info!("Added peer {}", id);
-        debug!("Updated peer set: {:?}", self.id_map);
+        debug!("Updated id_map: {:?}", self.id_map);
+        Ok(())
     }
 
     #[instrument(skip_all)]
@@ -41,16 +44,16 @@ impl SocketHandler {
     }
 
     #[instrument(skip_all)]
-    pub async fn connect(&mut self, socket_addr: &SocketAddr) -> Result<()> {
+    pub async fn connect(&mut self, listen_addr: &SocketAddr) -> Result<()> {
         let mut tries = 0;
         let stream = loop {
-            match TcpStream::connect(&socket_addr).await {
+            match TcpStream::connect(&listen_addr).await {
                 Ok(stream) => break Ok(stream),
                 e @ Err(_) => {
-                    warn!("Failed to connect to {}. Retrying...", socket_addr);
+                    warn!("Failed to connect to {}. Retrying...", listen_addr);
                     tries += 1;
                     if tries >= 3 {
-                        error!("Failed to connect to {}. Giving up.", socket_addr);
+                        error!("Failed to connect to {}. Giving up.", listen_addr);
                         break e;
                     };
                     tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
@@ -58,7 +61,9 @@ impl SocketHandler {
             }
         }?;
 
-        self.socket_map.insert(*socket_addr, stream);
+        self.socket_map.insert(*listen_addr, stream);
+        debug!("Succesfully connected to: {}", listen_addr);
+        debug!("socket map: {:?}", self.socket_map);
         Ok(())
     }
 
@@ -95,8 +100,8 @@ impl SocketHandler {
     }
 
     #[instrument(skip_all)]
-    async fn handle_socket(socket: TcpStream, sender: Sender<(Message, SocketAddr)>) -> Result<()>{
-        let mut buf = String::new();
+    async fn handle_socket(socket: TcpStream, sender: Sender<ChannelMsg>) -> Result<()>{
+        let mut buf: String = String::new();
         let peer_addr = socket.peer_addr()?;
         let mut reader = BufReader::new(socket);
 
@@ -109,7 +114,8 @@ impl SocketHandler {
             match serde_json::from_str(&buf) {
                 Ok(msg) => {
                     info!("Received message: {:?}", msg);
-                    sender.send((msg, peer_addr)).await?;
+                    let ch_msg: ChannelMsg = (msg, peer_addr);
+                    sender.send(ch_msg).await?;
                     continue;
                 },
                 Err(e) => {

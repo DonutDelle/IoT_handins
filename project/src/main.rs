@@ -26,7 +26,7 @@ fn setup_tracing() {
     let subscriber = tracing_subscriber::fmt()
         .with_env_filter(env_filter)
         .with_timer(timer)
-        // .with_line_number(true)
+        .with_line_number(true)
         // .with_file(true)
         .with_target(false)
         // .compact()
@@ -36,23 +36,21 @@ fn setup_tracing() {
 
 #[tokio::main]
 async fn run() -> Result<()> {
-    let p1 = Arc::new(Peer::new());
+    let p1 = Arc::new(Peer::new(9999));
     let p = p1.clone();
-    p.start(9999).await?;
+    p.start().await?;
 
     for _ in 0..1 {
-        let p = Arc::new(Peer::new());
-        p.clone().start(8888).await?;
+        // Find available port
+
+        let p = Arc::new(Peer::new(8888));
+        p.clone().start().await?;
         tokio::spawn(async move {
-            p.connect("127.0.0.1", 9999)
-                .await
-                .expect("Failed to connect");
+            let _ = p.connect("127.0.0.1", 9999).await;
         });
     }
 
     tokio::time::sleep(tokio::time::Duration::from_millis(2500)).await;
-    info!("Peer set: {:?}", p1.peer_set.lock().await);
-
     Ok(())
 }
 
