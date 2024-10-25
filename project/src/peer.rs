@@ -18,7 +18,7 @@ pub struct Peer {
     id: Uuid,
     socket_handler: Mutex<SocketHandler>,
     rx: Mutex<Receiver<ChannelMsg>>,
-    listen_addr: SocketAddr
+    pub listen_addr: Mutex<SocketAddr>,
 }
 
 impl Peer {
@@ -34,18 +34,19 @@ impl Peer {
             id,
             socket_handler: Mutex::new(SocketHandler::new(tx)),
             rx: Mutex::new(rx),
-            listen_addr
+            listen_addr: Mutex::new(listen_addr)
         }
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn start(self: Arc<Self>) -> Result<()> {
         let clone = self.clone();
-        clone.socket_handler
-            .lock()
-            .await
-            .listen(&self.listen_addr).await?;
+        let addr = clone.socket_handler
+                    .lock()
+                    .await
+                    .listen(&self.listen_addr.lock().await.clone()).await?;
 
+        *self.listen_addr.lock().await = addr;
         tokio::spawn(async move {
             self.handle_channel().await
         });
@@ -59,8 +60,13 @@ impl Peer {
 
         let mut sh = self.socket_handler.lock().await;
         sh.connect(&addr).await?;
-        sh.send(Message::Connect(self.id, self.listen_addr), &addr).await?;
+        sh.send(Message::Connect(self.id, self.listen_addr.lock().await.clone()), &addr).await?;
         Ok(())
+    }
+
+    #[instrument(skip_all, fields(id = %self.id))]
+    pub async fn send(&self, msg: Message, dst: &SocketAddr) -> Result<()> {
+        self.socket_handler.lock().await.send(msg, dst).await
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
@@ -99,13 +105,17 @@ impl Peer {
                     .await?;
             }
             Message::PeerListResponse(peers) => {
-                for (uuid, sender) in peers.iter() {
-                    // if let Err(e) = self.socket_handler.lock().await.add_peer(uuid, *sender).await {
-                    //     error!("Failed to add peer: {} at addr {}: {}", uuid, sender, e);
-                    // } else {
-                    //     self.peer_set.lock().await.insert(*uuid);
-                    // }
+                for (uuid, listen_addr) in peers.iter() {
+                    if self.peer_set.lock().await.contains(uuid) {
+                        continue;
+                    } 
                     
+                    else {
+                        self.peer_set.lock().await.insert(*uuid);   
+                        let mut sh = self.socket_handler.lock().await;
+                        sh.connect(&listen_addr).await?;
+                        self.send(Message::Connect(self.id, self.listen_addr.lock().await.clone()), &listen_addr).await?
+                    }
                 }
             }
         }

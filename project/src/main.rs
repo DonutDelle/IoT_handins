@@ -4,13 +4,14 @@ use time::macros::format_description;
 use tracing::info;
 use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 use tracing_subscriber::fmt::time::OffsetTime;
-
+use std::net::SocketAddr;
 use time::UtcOffset;
 
 mod messages;
 mod network;
 mod peer;
 use peer::Peer;
+use messages::Message;
 
 fn setup_tracing() {
     let env_filter = EnvFilter::builder()
@@ -40,15 +41,29 @@ async fn run() -> Result<()> {
     let p = p1.clone();
     p.start().await?;
 
-    for _ in 0..1 {
-        // Find available port
+    // for _ in 0..1 {
+    //     // Find available port
 
-        let p = Arc::new(Peer::new(8888));
-        p.clone().start().await?;
-        tokio::spawn(async move {
-            let _ = p.connect("127.0.0.1", 9999).await;
-        });
-    }
+    // }
+    let p2 = Arc::new(Peer::new(0));
+    p2.clone().start().await?;
+    let p2_clone = p2.clone();
+    tokio::spawn(async move {
+        let _ = p2_clone.connect("127.0.0.1", 9999).await;
+    });
+
+    
+    tokio::time::sleep(tokio::time::Duration::from_millis(2500)).await;
+    let connect_port = p2.listen_addr.lock().await.clone().port();
+
+    let p3 = Arc::new(Peer::new(0));
+    p3.clone().start().await?;
+    let addr = SocketAddr::new("127.0.0.1".parse()?, connect_port);
+    tokio::spawn(async move {
+        let _ = p3.connect("127.0.0.1", connect_port).await;
+        let _ = p3.send(Message::GetPeerList, &addr).await;
+    });
+    
 
     tokio::time::sleep(tokio::time::Duration::from_millis(2500)).await;
     Ok(())

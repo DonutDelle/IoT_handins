@@ -83,21 +83,22 @@ impl SocketHandler {
         let mut dto_json = serde_json::to_string(&message)?;
         dto_json.push('\n');
 
-        self.socket_map
-            .lock()
-            .await
-            .get_mut(dst)
-            .unwrap()
-            .write_all(&dto_json.into_bytes())
-            .await?;
+        let mut writer_lock = self.socket_map.lock().await;
+
+        let writer = writer_lock.get_mut(&dst)
+            .expect(format!("No key {} in socket map!", dst).as_str());
+
+        writer.write_all(&dto_json.into_bytes()).await?;
+        writer.flush().await?;
 
         Ok(())
     }
 
     #[instrument(skip_all)]
-    pub async fn listen(&mut self, dst: &SocketAddr) -> Result<()> {
+    pub async fn listen(&mut self, dst: &SocketAddr) -> Result<SocketAddr> {
         let listener: TcpListener = TcpListener::bind(dst).await?;
-        info!("Listening on: {}", dst);
+        let listen_addr = listener.local_addr().unwrap();
+        info!("Listening on: {}", listen_addr);
         let tx = self.tx.clone();
         let socket_map = self.socket_map.clone();
         tokio::spawn(async move {
@@ -112,7 +113,7 @@ impl SocketHandler {
                 });
             }
         });
-        Ok(())
+        Ok(listen_addr)
     }
 
     #[instrument(skip_all)]
@@ -131,13 +132,13 @@ impl SocketHandler {
                     info!("Received message: {:?}", msg);
                     let ch_msg: ChannelMsg = (msg, peer_addr);
                     tx.send(ch_msg).await?;
-                    continue;
                 },
                 Err(e) => {
                     error!("Failed to parse message. Reason: {}, message: {}", e, buf);
-                    continue;
                 }
             };
+
+            buf.clear();
 
         }
     }
