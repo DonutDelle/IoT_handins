@@ -1,8 +1,11 @@
 use color_eyre::eyre::Result;
+use tokio::sync::Mutex;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use tokio::io::{AsyncWriteExt, BufReader, AsyncBufReadExt};
+use std::sync::Arc;
+use tokio::io::{AsyncWriteExt, BufReader, BufWriter, AsyncBufReadExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tracing::{debug, error, info, instrument, warn};
 use uuid::Uuid;
 use tokio::sync::mpsc::Sender;
@@ -11,7 +14,7 @@ use crate::messages::*;
 
 #[derive(Debug)]
 pub struct SocketHandler {
-    socket_map: HashMap<SocketAddr, TcpStream>,
+    socket_map: Arc<Mutex<HashMap<SocketAddr, OwnedWriteHalf>>>,
     id_map: HashMap<Uuid, SocketAddr>,
     tx: Sender<ChannelMsg>,
 }
@@ -19,22 +22,24 @@ pub struct SocketHandler {
 impl SocketHandler {
     pub fn new(return_channel: Sender<ChannelMsg>) -> Self {
         SocketHandler {
-            socket_map: HashMap::new(),
+            socket_map: Arc::new(Mutex::new(HashMap::new())),
             id_map: HashMap::new(),
             tx: return_channel
         }
     }
 
     #[instrument(skip_all)]
-    pub async fn add_peer(&mut self, id: &Uuid, listen_addr: SocketAddr) -> Result<()> {
+    pub async fn add_peer(&mut self, id: &Uuid, listen_addr: SocketAddr, socket_addr: SocketAddr) -> Result<()> {
         debug!("Connecting to {}", listen_addr);
-        // if !self.socket_map.contains_key(listen_addr) {
-        //     self.connect(listen_addr).await?
-        // }
+        let socket = self.socket_map.lock().await
+            .remove(&socket_addr)
+            .expect(format!("Could not find socket for peer {}", id).as_str());
+
+        self.socket_map.lock().await.insert(listen_addr, socket);
         self.id_map.insert(*id, listen_addr);
-        //self.socket_map.insert(listen_addr, v);
         info!("Added peer {}", id);
         debug!("Updated id_map: {:?}", self.id_map);
+        debug!("socket map: {:?}", self.socket_map.lock().await);
         Ok(())
     }
 
@@ -60,10 +65,16 @@ impl SocketHandler {
                 }
             }
         }?;
-
-        self.socket_map.insert(*listen_addr, stream);
+        
+        let (rd_half, wr_half) = stream.into_split();
+        self.socket_map.lock().await.insert(*listen_addr, wr_half);
+        let channel = self.tx.clone();
+        let listen_addr = listen_addr.clone();
         debug!("Succesfully connected to: {}", listen_addr);
-        debug!("socket map: {:?}", self.socket_map);
+        debug!("socket map: {:?}", self.socket_map.lock().await);
+        tokio::spawn(async move {
+            Self::handle_socket(rd_half, channel, listen_addr).await
+        });
         Ok(())
     }
 
@@ -73,6 +84,8 @@ impl SocketHandler {
         dto_json.push('\n');
 
         self.socket_map
+            .lock()
+            .await
             .get_mut(dst)
             .unwrap()
             .write_all(&dto_json.into_bytes())
@@ -86,13 +99,16 @@ impl SocketHandler {
         let listener: TcpListener = TcpListener::bind(dst).await?;
         info!("Listening on: {}", dst);
         let tx = self.tx.clone();
+        let socket_map = self.socket_map.clone();
         tokio::spawn(async move {
             loop {
                 let (socket, addr): (TcpStream, SocketAddr) = listener.accept().await.expect("Could not listen");
                 debug!("Accepted connection from: {}", addr);
                 let channel = tx.clone();
+                let (rd_half, wr_half) = socket.into_split();
+                socket_map.lock().await.insert(addr, wr_half);
                 tokio::spawn(async move {
-                    Self::handle_socket(socket, channel).await
+                    Self::handle_socket(rd_half, channel, addr).await
                 });
             }
         });
@@ -100,14 +116,13 @@ impl SocketHandler {
     }
 
     #[instrument(skip_all)]
-    async fn handle_socket(socket: TcpStream, sender: Sender<ChannelMsg>) -> Result<()>{
+    async fn handle_socket(rd_half: OwnedReadHalf, tx: Sender<ChannelMsg>, peer_addr: SocketAddr) -> Result<()>{
         let mut buf: String = String::new();
-        let peer_addr = socket.peer_addr()?;
-        let mut reader = BufReader::new(socket);
+        let mut reader = BufReader::new(rd_half);
 
         loop {
             if let Ok(0) = reader.read_line(&mut buf).await {
-                warn!("Connection closed by peer: {}", peer_addr);
+                warn!("Connection closed by peer {}", peer_addr);
                 return Ok(());
             }
 
@@ -115,7 +130,7 @@ impl SocketHandler {
                 Ok(msg) => {
                     info!("Received message: {:?}", msg);
                     let ch_msg: ChannelMsg = (msg, peer_addr);
-                    sender.send(ch_msg).await?;
+                    tx.send(ch_msg).await?;
                     continue;
                 },
                 Err(e) => {

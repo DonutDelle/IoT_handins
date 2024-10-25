@@ -80,7 +80,7 @@ impl Peer {
         info!("Handling message: {:?}", msg);
         match msg {
             Message::Connect(uuid, listen_addr) => {
-                if let Err(e) = self.socket_handler.lock().await.add_peer(&uuid, listen_addr).await {
+                if let Err(e) = self.socket_handler.lock().await.add_peer(&uuid, listen_addr, *sender).await {
                     error!("Failed to add peer: {} at addr {}: {}", uuid, sender, e);
                 } else {
                     self.peer_set.lock().await.insert(uuid);
@@ -100,11 +100,12 @@ impl Peer {
             }
             Message::PeerListResponse(peers) => {
                 for (uuid, sender) in peers.iter() {
-                    if let Err(e) = self.socket_handler.lock().await.add_peer(uuid, *sender).await {
-                        error!("Failed to add peer: {} at addr {}: {}", uuid, sender, e);
-                    } else {
-                        self.peer_set.lock().await.insert(*uuid);
-                    }
+                    // if let Err(e) = self.socket_handler.lock().await.add_peer(uuid, *sender).await {
+                    //     error!("Failed to add peer: {} at addr {}: {}", uuid, sender, e);
+                    // } else {
+                    //     self.peer_set.lock().await.insert(*uuid);
+                    // }
+                    
                 }
             }
         }
