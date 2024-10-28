@@ -6,6 +6,7 @@ use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 use tracing_subscriber::fmt::time::OffsetTime;
 use std::net::SocketAddr;
 use time::UtcOffset;
+use std::collections::HashSet;
 
 mod messages;
 mod network;
@@ -37,35 +38,60 @@ fn setup_tracing() {
 
 #[tokio::main]
 async fn run() -> Result<()> {
-    let p1 = Arc::new(Peer::new(9999));
-    let p = p1.clone();
-    p.start().await?;
+    let p1 = Arc::new(Peer::new(0,Some("Alpha")));
+    p1.clone().start().await?;
+    let p1_port = p1.listen_addr.lock().await.clone().port();
+    let mut peers: Vec<Arc<Peer>> = vec![];
 
-    // for _ in 0..1 {
-    //     // Find available port
+    for i in 0..5 {
+        let p = Arc::new(Peer::new(0,Some(&*format!("peer{}", i))));
+        p.clone().start().await?;
+        let p_clone = p.clone();
+        tokio::spawn(async move {
+            let _ = p_clone.connect("127.0.0.1", p1_port).await;
+        });
+        peers.push(p);
+    }
 
-    // }
-    let p2 = Arc::new(Peer::new(0));
-    p2.clone().start().await?;
-    let p2_clone = p2.clone();
-    tokio::spawn(async move {
-        let _ = p2_clone.connect("127.0.0.1", 9999).await;
-    });
+    tokio::time::sleep(tokio::time::Duration::from_millis(5000)).await;
 
+    for p in peers.iter() {
+        p.send(Message::GetPeerList(p.id.clone()), &SocketAddr::new("127.0.0.1".parse()?, p1_port)).await?;
+        // tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+    }
+
+
+    // let p2 = Arc::new(Peer::new(0,Some("Bravo")));
+    // p2.clone().start().await?;
+    // let p2_clone = p2.clone();
+    // tokio::spawn(async move {
+    //     let _ = p2_clone.connect("127.0.0.1", p1_port).await;
+    // });
+
+    // tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
     
-    tokio::time::sleep(tokio::time::Duration::from_millis(2500)).await;
-    let connect_port = p2.listen_addr.lock().await.clone().port();
-
-    let p3 = Arc::new(Peer::new(0));
-    p3.clone().start().await?;
-    let addr = SocketAddr::new("127.0.0.1".parse()?, connect_port);
-    tokio::spawn(async move {
-        let _ = p3.connect("127.0.0.1", connect_port).await;
-        let _ = p3.send(Message::GetPeerList, &addr).await;
-    });
+    // let p2_port = p2.listen_addr.lock().await.clone().port();
+    // let p3 = Arc::new(Peer::new(0,Some("Charlie")));
+    // p3.clone().start().await?;
+    // let addr = SocketAddr::new("127.0.0.1".parse()?, p2_port);
+    // let p3_clone = p3.clone();
+    // tokio::spawn(async move {
+    //     let _ = p3_clone.connect("127.0.0.1", p2_port).await;
+    // });
+    // tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
+    // p3.send(Message::GetPeerList("Charlie".to_string()), &addr).await?;
     
 
-    tokio::time::sleep(tokio::time::Duration::from_millis(2500)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
+
+    println!("----------------------------------------------------------------------------------------------------");
+    println!("Alpha peer set: {:?}", p1.peer_set.lock().await);
+    
+    for p in peers.iter() {
+        println!("----------------------------------------------------------------------------------------------------");
+        println!("{:?} peer set: {:?}", p.id ,p.peer_set.lock().await);
+    };
+
     Ok(())
 }
 

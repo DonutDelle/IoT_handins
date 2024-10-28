@@ -14,8 +14,8 @@ use crate::messages::*;
 
 #[derive(Debug)]
 pub struct SocketHandler {
-    socket_map: Arc<Mutex<HashMap<SocketAddr, OwnedWriteHalf>>>,
-    id_map: HashMap<Uuid, SocketAddr>,
+    pub socket_map: Arc<Mutex<HashMap<SocketAddr, OwnedWriteHalf>>>,
+    pub id_map: Mutex<HashMap<String, SocketAddr>>,
     tx: Sender<ChannelMsg>,
 }
 
@@ -23,29 +23,34 @@ impl SocketHandler {
     pub fn new(return_channel: Sender<ChannelMsg>) -> Self {
         SocketHandler {
             socket_map: Arc::new(Mutex::new(HashMap::new())),
-            id_map: HashMap::new(),
+            id_map: Mutex::new(HashMap::new()),
             tx: return_channel
         }
     }
 
+    pub async fn add_to_id_map(&mut self, id: String, listen_addr: SocketAddr) -> Result<()> {
+        self.id_map.lock().await.insert(id, listen_addr);
+        Ok(())
+    }
+
     #[instrument(skip_all)]
-    pub async fn add_peer(&mut self, id: &Uuid, listen_addr: SocketAddr, socket_addr: SocketAddr) -> Result<()> {
+    pub async fn add_peer(&mut self, id: String, listen_addr: SocketAddr, socket_addr: SocketAddr) -> Result<()> {
         debug!("Connecting to {}", listen_addr);
         let socket = self.socket_map.lock().await
             .remove(&socket_addr)
             .expect(format!("Could not find socket for peer {}", id).as_str());
-
+            
         self.socket_map.lock().await.insert(listen_addr, socket);
-        self.id_map.insert(*id, listen_addr);
+        self.add_to_id_map(id.clone(), listen_addr).await?;
         info!("Added peer {}", id);
-        debug!("Updated id_map: {:?}", self.id_map);
+        debug!("Updated id_map: {:?}", self.id_map.lock().await);
         debug!("socket map: {:?}", self.socket_map.lock().await);
         Ok(())
     }
 
     #[instrument(skip_all)]
-    pub async fn get_peer_set(&self) -> HashMap<Uuid, SocketAddr> {
-        self.id_map.clone()
+    pub async fn get_peer_map(&self) -> HashMap<String, SocketAddr> {
+        self.id_map.lock().await.clone()
     }
 
     #[instrument(skip_all)]
@@ -71,7 +76,6 @@ impl SocketHandler {
         let channel = self.tx.clone();
         let listen_addr = listen_addr.clone();
         debug!("Succesfully connected to: {}", listen_addr);
-        debug!("socket map: {:?}", self.socket_map.lock().await);
         tokio::spawn(async move {
             Self::handle_socket(rd_half, channel, listen_addr).await
         });
@@ -90,6 +94,8 @@ impl SocketHandler {
 
         writer.write_all(&dto_json.into_bytes()).await?;
         writer.flush().await?;
+
+        debug!("Sent {:?} to {}", message, dst);
 
         Ok(())
     }
@@ -129,7 +135,6 @@ impl SocketHandler {
 
             match serde_json::from_str(&buf) {
                 Ok(msg) => {
-                    info!("Received message: {:?}", msg);
                     let ch_msg: ChannelMsg = (msg, peer_addr);
                     tx.send(ch_msg).await?;
                 },

@@ -7,9 +7,12 @@ use tokio::net::TcpStream;
 
 pub type ChannelMsg = (Message, SocketAddr);
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum Message {
-    Connect(Uuid, SocketAddr), // Sender's ID and the adrees sender is LISTENING on
-    GetPeerList,
-    PeerListResponse(HashMap<Uuid,SocketAddr>),
+    Connect(String, SocketAddr), // Sender's ID and the adrees sender is LISTENING on
+    GetPeerList(String),
+    PeerListResponse(HashMap<String,SocketAddr>),
+    ConnectResponse(String, SocketAddr),
 }
+
+
