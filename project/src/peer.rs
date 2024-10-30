@@ -139,6 +139,9 @@ impl Peer {
                 self.socket_handler.lock().await.add_to_id_map(id.clone(), listen_addr).await?;
                 self.peer_set.lock().await.insert(id);
             }
+            Message::GameMove(id, m) => {
+                debug!("I received move: {:?} from {:?}", m, id);
+            }
         }
         Ok(())
     }

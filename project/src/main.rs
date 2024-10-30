@@ -11,6 +11,7 @@ use std::collections::HashSet;
 mod messages;
 mod network;
 mod peer;
+mod game_elements;
 use peer::Peer;
 use messages::Message;
 
