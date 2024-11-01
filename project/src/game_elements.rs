@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
-
+use strum::IntoEnumIterator;
+use strum_macros::EnumIter;
 
 pub type Deck = Vec<Card>;
 pub type Card = (Suit, Rank);
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Eq, Hash)]
 pub enum Suit {
     Spades,
     Hearts,
@@ -12,7 +13,7 @@ pub enum Suit {
     Clubs,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Eq, Hash)]
 pub enum Rank {
     Two,
     Three,

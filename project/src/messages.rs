@@ -17,6 +17,7 @@ pub enum Message {
     PeerListResponse(HashMap<String,SocketAddr>),
     ConnectResponse(String, SocketAddr),
     GameMove(PeerID, Move),
+    InitialShuffle(PeerID, Vec<(String, String)>)
 }
 
 
