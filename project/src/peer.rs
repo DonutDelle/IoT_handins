@@ -27,17 +27,17 @@ impl Peer {
             rx
         ) = mpsc::channel(32);  
         
-        let id = if let Some(n) = name {
-            n
+        let id: PeerID = if let Some(n) = name {
+            n.to_string()
         } else {
-            &Uuid::new_v4().to_string()
+            Uuid::new_v4().to_string()
         };
 
         let listen_addr = SocketAddr::new("127.0.0.1".parse().unwrap(), listen_port);
         Peer {
             peer_set: Mutex::new(HashSet::new()),
-            id: String::from(id),
-            socket_handler: Mutex::new(SocketHandler::new(tx)),
+            id: id.clone(),
+            socket_handler: Mutex::new(SocketHandler::new(id, tx)),
             rx: Mutex::new(rx),
             listen_addr: Mutex::new(listen_addr)
         }

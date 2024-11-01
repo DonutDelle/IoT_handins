@@ -16,14 +16,16 @@ use crate::messages::*;
 pub struct SocketHandler {
     pub socket_map: Arc<Mutex<HashMap<SocketAddr, OwnedWriteHalf>>>,
     pub id_map: Mutex<HashMap<String, SocketAddr>>,
+    owner_id: PeerID,
     tx: Sender<ChannelMsg>,
 }
 
 impl SocketHandler {
-    pub fn new(return_channel: Sender<ChannelMsg>) -> Self {
+    pub fn new(owner_id: PeerID, return_channel: Sender<ChannelMsg>) -> Self {
         SocketHandler {
             socket_map: Arc::new(Mutex::new(HashMap::new())),
             id_map: Mutex::new(HashMap::new()),
+            owner_id,
             tx: return_channel
         }
     }
@@ -38,7 +40,7 @@ impl SocketHandler {
         debug!("Connecting to {}", listen_addr);
         let socket = self.socket_map.lock().await
             .remove(&socket_addr)
-            .expect(format!("Could not find socket for peer {}", id).as_str());
+            .unwrap_or_else(|| panic!("Could not find socket for peer {}", id));
             
         self.socket_map.lock().await.insert(listen_addr, socket);
         self.add_to_id_map(id.clone(), listen_addr).await?;
@@ -75,9 +77,10 @@ impl SocketHandler {
         self.socket_map.lock().await.insert(*listen_addr, wr_half);
         let channel = self.tx.clone();
         let listen_addr = listen_addr.clone();
+        let oid = self.owner_id.clone();
         debug!("Succesfully connected to: {}", listen_addr);
         tokio::spawn(async move {
-            Self::handle_socket(rd_half, channel, listen_addr).await
+            Self::handle_socket(rd_half, channel, listen_addr, oid).await
         });
         Ok(())
     }
@@ -100,30 +103,43 @@ impl SocketHandler {
         Ok(())
     }
 
-    #[instrument(skip_all)]
+    #[instrument(skip_all, fields(id = %self.owner_id))]
     pub async fn listen(&mut self, dst: &SocketAddr) -> Result<SocketAddr> {
         let listener: TcpListener = TcpListener::bind(dst).await?;
         let listen_addr = listener.local_addr().unwrap();
         info!("Listening on: {}", listen_addr);
         let tx = self.tx.clone();
         let socket_map = self.socket_map.clone();
+        let oid = self.owner_id.clone();
         tokio::spawn(async move {
-            loop {
-                let (socket, addr): (TcpStream, SocketAddr) = listener.accept().await.expect("Could not listen");
-                debug!("Accepted connection from: {}", addr);
-                let channel = tx.clone();
-                let (rd_half, wr_half) = socket.into_split();
-                socket_map.lock().await.insert(addr, wr_half);
-                tokio::spawn(async move {
-                    Self::handle_socket(rd_half, channel, addr).await
-                });
-            }
+            Self::listen_loop(oid, listener, tx, socket_map).await
         });
         Ok(listen_addr)
     }
 
-    #[instrument(skip_all)]
-    async fn handle_socket(rd_half: OwnedReadHalf, tx: Sender<ChannelMsg>, peer_addr: SocketAddr) -> Result<()>{
+    #[instrument(skip_all, fields(id = owner_id))]
+    async fn listen_loop(
+        owner_id: PeerID,
+        listener: TcpListener,
+        tx: Sender<ChannelMsg>,
+        socket_map: Arc<Mutex<HashMap<SocketAddr, OwnedWriteHalf>>>
+    ) -> Result<()> {
+        loop {
+            let (socket, addr): (TcpStream, SocketAddr) = listener.accept().await.expect("Could not listen");
+            debug!("Accepted connection from: {}", addr);
+            let channel = tx.clone();
+            let (rd_half, wr_half) = socket.into_split();
+            socket_map.lock().await.insert(addr, wr_half);
+            let oid = owner_id.clone();
+            tokio::spawn(async move {
+                Self::handle_socket(rd_half, channel, addr, oid).await
+            });
+        }
+    }
+
+
+    #[instrument(skip_all, fields(id = owner_id))]
+    async fn handle_socket(rd_half: OwnedReadHalf, tx: Sender<ChannelMsg>, peer_addr: SocketAddr, owner_id: PeerID) -> Result<()>{
         let mut buf: String = String::new();
         let mut reader = BufReader::new(rd_half);
 
