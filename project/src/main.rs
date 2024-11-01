@@ -12,6 +12,7 @@ mod messages;
 mod network;
 mod peer;
 mod game_elements;
+mod game;
 use peer::Peer;
 use messages::Message;
 
