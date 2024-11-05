@@ -1,5 +1,5 @@
 use color_eyre::eyre::Result;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -44,12 +44,27 @@ impl Peer {
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
+    pub async fn get_socket_map_keys(&self) -> Vec<SocketAddr> {
+        self.socket_handler.lock().await.socket_map.lock().await.keys().cloned().collect()
+    }
+
+    #[instrument(skip_all, fields(id = %self.id))]
+    pub async fn get_id_map(&self) -> HashMap<String, SocketAddr> {
+        self.socket_handler.lock().await.id_map.lock().await.clone()
+    }
+
+    #[instrument(skip_all, fields(id = %self.id))]
+    pub async fn get_listen_addr(&self) -> SocketAddr {
+        *self.listen_addr.lock().await
+    }
+
+    #[instrument(skip_all, fields(id = %self.id))]
     pub async fn start(self: Arc<Self>) -> Result<()> {
         let clone = self.clone();
         let addr = clone.socket_handler
                     .lock()
                     .await
-                    .listen(&self.listen_addr.lock().await.clone()).await?;
+                    .listen(&self.get_listen_addr().await).await?;
 
         *self.listen_addr.lock().await = addr;
         tokio::spawn(async move {
@@ -65,7 +80,8 @@ impl Peer {
 
         let mut sh = self.socket_handler.lock().await;
         sh.connect(&addr).await?;
-        sh.send(Message::Connect(self.id.clone(), self.listen_addr.lock().await.clone()), &addr).await?;
+        let msg = Message::Connect(self.id.clone(), self.get_listen_addr().await);
+        sh.send(msg, &addr).await?;
         Ok(())
     }
 
@@ -79,7 +95,7 @@ impl Peer {
     pub async fn broadcast(&self, msg: Message) -> Result<()> {
         let ps = self.peer_set.lock().await.clone();
         for id in ps.iter() {
-            let addr = self.socket_handler.lock().await.id_map.lock().await.get(id).expect("Could not find id").clone();
+            let addr = self.socket_handler.lock().await.get_peer_addr(id).await.expect("Could not find peer addr");
             self.send(msg.clone(), &addr).await?;
         }
         Ok(())
@@ -107,11 +123,11 @@ impl Peer {
                 } else {
                     self.peer_set.lock().await.insert(id);
                 }
-                self.send(Message::ConnectResponse(self.id.clone(), self.listen_addr.lock().await.clone()), &listen_addr).await?;
+                self.send(Message::ConnectResponse(self.id.clone(), self.get_listen_addr().await), &listen_addr).await?;
             }
             Message::GetPeerList(sender_id) => {
                 let mut sh = self.socket_handler.lock().await;
-                let receiver = sh.id_map.lock().await.get(&sender_id).expect("Could not find sender id").clone(); 
+                let receiver = sh.get_peer_addr(&sender_id).await.expect("Could not find sender addr");
                 let pm = sh.get_peer_map().await;
                 info!("Here is my list of peers you can get: {:?}", pm);
                 sh.send(
@@ -120,17 +136,15 @@ impl Peer {
                 ).await?;
             }
             Message::PeerListResponse(peers) => {
-                let own_addr = self.listen_addr.lock().await.clone();
+                let own_addr = self.get_listen_addr().await;
                 for (id, listen_addr) in peers.iter() {
                     let mut ps = self.peer_set.lock().await;
-                    if ps.contains(id) {
-                        continue;
-                    } else if *listen_addr == own_addr {
+                    if ps.contains(id) || *listen_addr == own_addr {
                         continue;
                     } else {
                         ps.insert(id.clone());
-                        self.socket_handler.lock().await.connect(&listen_addr).await?;
-                        self.send(Message::Connect(self.id.clone(), own_addr), &listen_addr).await?
+                        self.socket_handler.lock().await.connect(listen_addr).await?;
+                        self.send(Message::Connect(self.id.clone(), own_addr), listen_addr).await?
                     }
                 }
                 debug!("New peer list: {:?}", self.peer_set.lock().await);

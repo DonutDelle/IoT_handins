@@ -1,13 +1,13 @@
 use color_eyre::eyre::Result;
 use std::sync::Arc;
 use time::macros::format_description;
-use tracing::info;
 use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 use tracing_subscriber::fmt::time::OffsetTime;
 use std::net::SocketAddr;
 use time::UtcOffset;
-use std::collections::HashSet;
 
+mod tests;
+mod util;
 mod messages;
 mod network;
 mod peer;

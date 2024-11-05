@@ -3,11 +3,10 @@ use tokio::sync::Mutex;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::io::{AsyncWriteExt, BufReader, BufWriter, AsyncBufReadExt};
+use tokio::io::{AsyncWriteExt, BufReader, AsyncBufReadExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tracing::{debug, error, info, instrument, warn};
-use uuid::Uuid;
 use tokio::sync::mpsc::Sender;
 
 use crate::messages::*;
@@ -36,6 +35,17 @@ impl SocketHandler {
     }
 
     #[instrument(skip_all)]
+    pub async fn get_peer_map(&self) -> HashMap<String, SocketAddr> {
+        self.id_map.lock().await.clone()
+    }
+
+    #[instrument(skip_all)]
+    pub async fn get_peer_addr(&self, id: &str) -> Option<SocketAddr> {
+        self.id_map.lock().await.get(id).cloned()
+    }
+
+
+    #[instrument(skip_all)]
     pub async fn add_peer(&mut self, id: String, listen_addr: SocketAddr, socket_addr: SocketAddr) -> Result<()> {
         debug!("Connecting to {}", listen_addr);
         let socket = self.socket_map.lock().await
@@ -48,11 +58,6 @@ impl SocketHandler {
         debug!("Updated id_map: {:?}", self.id_map.lock().await);
         debug!("socket map: {:?}", self.socket_map.lock().await);
         Ok(())
-    }
-
-    #[instrument(skip_all)]
-    pub async fn get_peer_map(&self) -> HashMap<String, SocketAddr> {
-        self.id_map.lock().await.clone()
     }
 
     #[instrument(skip_all)]
@@ -76,7 +81,7 @@ impl SocketHandler {
         let (rd_half, wr_half) = stream.into_split();
         self.socket_map.lock().await.insert(*listen_addr, wr_half);
         let channel = self.tx.clone();
-        let listen_addr = listen_addr.clone();
+        let listen_addr = *listen_addr;
         let oid = self.owner_id.clone();
         debug!("Succesfully connected to: {}", listen_addr);
         tokio::spawn(async move {
@@ -92,8 +97,8 @@ impl SocketHandler {
 
         let mut writer_lock = self.socket_map.lock().await;
 
-        let writer = writer_lock.get_mut(&dst)
-            .expect(format!("No key {} in socket map!", dst).as_str());
+        let writer = writer_lock.get_mut(dst)
+            .unwrap_or_else(|| panic!("No key {} in socket map!", dst));
 
         writer.write_all(&dto_json.into_bytes()).await?;
         writer.flush().await?;
