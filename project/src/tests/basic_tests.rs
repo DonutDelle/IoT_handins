@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use crate::*;
 
     async fn verify_connected(peers: &[Arc<Peer>]) {

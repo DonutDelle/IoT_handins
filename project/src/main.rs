@@ -1,4 +1,6 @@
 use color_eyre::eyre::Result;
+use tracing_subscriber::prelude::*;
+use tracing_subscriber::Layer;
 use std::sync::Arc;
 use time::macros::format_description;
 use tracing_subscriber::filter::{EnvFilter, LevelFilter};
@@ -27,15 +29,22 @@ fn setup_tracing() {
         offset,
         format_description!("[minute]:[second].[subsecond digits:4]"),
     );
-    let subscriber = tracing_subscriber::fmt()
-        .with_env_filter(env_filter)
+
+    let c_layer = console_subscriber::spawn();
+    let subscriber = 
+        tracing_subscriber::fmt::layer()
+        // .with_env_filter(env_filter)
+        // .with_file(true)
+        // .compact()
         .with_timer(timer)
         .with_line_number(true)
-        // .with_file(true)
         .with_target(false)
-        // .compact()
-        .finish();
-    tracing::subscriber::set_global_default(subscriber).expect("setting default subscriber failed");
+        .with_filter(env_filter);
+
+    tracing_subscriber::registry()
+        .with(c_layer)
+        .with(subscriber)
+        .init();
 }
 
 #[tokio::main]

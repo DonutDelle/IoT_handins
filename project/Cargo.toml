@@ -6,7 +6,7 @@ edition = "2021"
 [dependencies]
 serde_json = "1.0.128"
 serde = { version = "1.0.210", features = ["derive"] }
-tokio = { version = "1.40.0", features = ["full"] }
+tokio = { version = "1.40.0", features = ["full", "tracing"] }
 uuid = { version = "1.10.0", features = ["v4", "serde"] }
 color-eyre = "0.6.3"
 tracing = "0.1.40"
@@ -14,3 +14,4 @@ tracing-subscriber = { version = "0.3.18", features = ["time", "fmt", "chrono", 
 time = { version = "0.3.36", features = ["formatting", "macros"] }
 strum = "0.26.3"
 strum_macros = "0.26.4"
+console-subscriber = "0.4.1"
