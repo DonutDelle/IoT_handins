@@ -16,6 +16,7 @@ mod game;
 mod cards;
 use peer::Peer;
 use messages::Message;
+use game_elements::*;
 
 fn setup_tracing() {
     let env_filter = EnvFilter::builder()
@@ -99,6 +100,11 @@ async fn run() -> Result<()> {
 }
 
 fn main() -> Result<()> {
+
+    let card = Card::Card(Suit::Diamonds, Rank::Eight);
+    let ser = bincode::serialize(&card);
+
+
     color_eyre::install()?;
     setup_tracing();
     run()
