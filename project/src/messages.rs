@@ -17,9 +17,10 @@ pub enum Message {
     PeerListResponse(HashMap<String,SocketAddr>),
     ConnectResponse(PeerID, SocketAddr),
     GameMove(PeerID, Move),
-    DealerShuffleAlpha(PeerID, Vec<(Vec<u8>, Vec<u8>)>), //(enc_d(suit),enc_d(rank))
-    ParticipantShuffleAlpha(PeerID, Vec<(Vec<u8>, Vec<u8>)>), //(enc_i(enc_d(suit)),enc_i(enc_d(rank)))
-    DealerShuffleBeta(PeerID, Vec<(Vec<u8>, Vec<u8>)>) //()
+    DealerShuffleAlpha(PeerID, Vec<Vec<u8>>), //(from, enc_dealer(card))
+    ParticipantShuffleAlpha(PeerID, Vec<Vec<u8>>), //(from, enc_user(enc_dealer(card)))
+    DealerShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), //(from, to, enc_dealer_cardkeys(enc_user(card))),
+    ParticipantShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>) // (from, to, enc_user_cardkeys(enc_dealer_cardkeys(card)))
 }
 
 

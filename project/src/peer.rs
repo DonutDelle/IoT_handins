@@ -142,6 +142,7 @@ impl Peer {
             Message::GameMove(id, m) => {
                 debug!("I received move: {:?} from {:?}", m, id);
             }
+            _ => {todo!()}
         }
         Ok(())
     }

@@ -10,7 +10,7 @@ pub type Deck = Vec<Card>;
 #[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Eq, Hash)]
 pub enum Card {
     Card(Suit, Rank),
-    Joker(i32),
+    Joker(usize),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Eq, Hash, Default)]

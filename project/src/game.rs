@@ -47,7 +47,7 @@ impl Game {
             };
         };
         for i in 0..jokers {
-            deck.push(Card::Joker(i));
+            deck.push(Card::Joker(i as usize));
         }
         self.deck = deck;
     }
