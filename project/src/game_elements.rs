@@ -1,17 +1,34 @@
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator; 
-use strum_macros::EnumIter; 
+use strum_macros::EnumIter;
+
+use crate::messages::PeerID; 
 
 
 pub type Deck = Vec<Card>;
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum Card {
     Card(Suit, Rank),
-    Joker(i32),
+    Joker(usize),
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, EnumIter)]
+impl Card {
+    pub fn rank(&self) -> Option<Rank> { // Get rank of card where Joker returns none
+        match self {
+            Card::Card(_, rank) => Some(rank.clone()),
+            Card::Joker(_) => None,
+        }
+    }
+    pub fn suit(&self) -> Option<Suit> { // Get suit of card where Joker returns none
+        match self {
+            Card::Card(suit, _) => Some(suit.clone()),
+            Card::Joker(_) => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq)]
 pub enum Suit {
     Spades,
     Hearts,
@@ -19,7 +36,7 @@ pub enum Suit {
     Clubs,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, EnumIter)]
+#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq)]
 pub enum Rank {
     Three = 3,
     Four = 4,
@@ -38,8 +55,8 @@ pub enum Rank {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum Move {
-    PlayCards(Vec<Card>),
-    BoardClear(Card),
-    BreakIn(Vec<Card>),
-    Pass,
+    PlayCards(PeerID, Vec<Card>),
+    BoardClear(PeerID, Card),
+    BreakIn(PeerID, Vec<Card>),
+    Pass(PeerID),
 }
