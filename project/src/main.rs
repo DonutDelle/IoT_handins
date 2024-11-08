@@ -42,16 +42,16 @@ fn setup_tracing() {
         .with_target(false)
         .with_filter(env_filter);
 
-    global::set_text_map_propagator(opentelemetry_jaeger::Propagator::new());
-    let tracer = opentelemetry_jaeger::new_pipeline()
-        .with_service_name("rovhul")
-        .install_simple().expect("Could not install opentelemetry tracer");
-    let opentelemetry = tracing_opentelemetry::layer().with_tracer(tracer);
+    // global::set_text_map_propagator(opentelemetry_jaeger::Propagator::new());
+    // let tracer = opentelemetry_jaeger::new_pipeline()
+    //     .with_service_name("rovhul")
+    //     .install_simple().expect("Could not install opentelemetry tracer");
+    // let opentelemetry = tracing_opentelemetry::layer().with_tracer(tracer);
 
     tracing_subscriber::registry()
         .with(c_layer)
         .with(subscriber)
-        .with(opentelemetry)
+        // .with(opentelemetry)
         .init();
 }
 
