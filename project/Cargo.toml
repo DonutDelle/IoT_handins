@@ -18,3 +18,4 @@ console-subscriber = "0.4.1"
 opentelemetry = "0.17.0"
 tracing-opentelemetry = "0.17.2" 
 opentelemetry-jaeger = "0.16.0"
+clap = { version = "4.5.20", features = ["derive"] }

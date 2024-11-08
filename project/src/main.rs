@@ -1,3 +1,4 @@
+use clap::Parser;
 use color_eyre::eyre::Result;
 use opentelemetry::global;
 use std::net::SocketAddr;
@@ -20,7 +21,14 @@ mod tests;
 use messages::Message;
 use peer::Peer;
 
-fn setup_tracing() {
+#[derive(Parser, Debug)]
+#[command(about)]
+struct Args {
+    #[arg(short, long)]
+    jaeger: bool,
+}
+
+fn setup_tracing(enable_jaeger: bool) {
     let env_filter = EnvFilter::builder()
         .with_default_directive(LevelFilter::DEBUG.into())
         .with_env_var("RUST_LOG")
@@ -34,7 +42,6 @@ fn setup_tracing() {
 
     let c_layer = console_subscriber::spawn();
     let subscriber = tracing_subscriber::fmt::layer()
-        // .with_env_filter(env_filter)
         // .with_file(true)
         // .compact()
         .with_timer(timer)
@@ -42,17 +49,22 @@ fn setup_tracing() {
         .with_target(false)
         .with_filter(env_filter);
 
-    // global::set_text_map_propagator(opentelemetry_jaeger::Propagator::new());
-    // let tracer = opentelemetry_jaeger::new_pipeline()
-    //     .with_service_name("rovhul")
-    //     .install_simple().expect("Could not install opentelemetry tracer");
-    // let opentelemetry = tracing_opentelemetry::layer().with_tracer(tracer);
+    global::set_text_map_propagator(opentelemetry_jaeger::Propagator::new());
+    let tracer = opentelemetry_jaeger::new_pipeline()
+        .with_service_name("rovhul")
+        .install_simple()
+        .expect("Could not install opentelemetry tracer");
 
-    tracing_subscriber::registry()
+    let sub = tracing_subscriber::registry()
         .with(c_layer)
-        .with(subscriber)
-        // .with(opentelemetry)
-        .init();
+        .with(subscriber);
+
+    if enable_jaeger {
+        sub.with(tracing_opentelemetry::layer().with_tracer(tracer))
+            .init();
+    } else {
+        sub.init();
+    }
 }
 
 #[tokio::main]
@@ -86,7 +98,8 @@ async fn run() -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    let args = Args::parse();
     color_eyre::install()?;
-    setup_tracing();
+    setup_tracing(args.jaeger);
     run()
 }
