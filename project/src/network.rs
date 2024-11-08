@@ -48,15 +48,17 @@ impl SocketHandler {
     #[instrument(skip_all)]
     pub async fn add_peer(&mut self, id: String, listen_addr: SocketAddr, socket_addr: SocketAddr) -> Result<()> {
         debug!("Connecting to {}", listen_addr);
-        let socket = self.socket_map.lock().await
+        let mut sm = self.socket_map.lock().await;
+        let socket = sm
             .remove(&socket_addr)
             .unwrap_or_else(|| panic!("Could not find socket for peer {}", id));
             
-        self.socket_map.lock().await.insert(listen_addr, socket);
-        self.add_to_id_map(id.clone(), listen_addr).await?;
+        sm.insert(listen_addr, socket);
+        debug!("socket map: {:?}", sm);
+        drop(sm);
         info!("Added peer {}", id);
+        self.add_to_id_map(id.clone(), listen_addr).await?;
         debug!("Updated id_map: {:?}", self.id_map.lock().await);
-        debug!("socket map: {:?}", self.socket_map.lock().await);
         Ok(())
     }
 

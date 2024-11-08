@@ -45,12 +45,16 @@ impl Peer {
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn get_socket_map_keys(&self) -> Vec<SocketAddr> {
-        self.socket_handler.lock().await.socket_map.lock().await.keys().cloned().collect()
+        let sh = self.socket_handler.lock().await;
+        let keys = sh.socket_map.lock().await.keys().cloned().collect();
+        keys
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn get_id_map(&self) -> HashMap<String, SocketAddr> {
-        self.socket_handler.lock().await.id_map.lock().await.clone()
+        let sh = self.socket_handler.lock().await;
+        let id_map = sh.id_map.lock().await.clone();
+        id_map
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
@@ -93,9 +97,10 @@ impl Peer {
     
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn broadcast(&self, msg: Message) -> Result<()> {
+        let sh = self.socket_handler.lock().await;
         let ps = self.peer_set.lock().await.clone();
         for id in ps.iter() {
-            let addr = self.socket_handler.lock().await.get_peer_addr(id).await.expect("Could not find peer addr");
+            let addr = sh.get_peer_addr(id).await.expect("Could not find peer addr");
             self.send(msg.clone(), &addr).await?;
         }
         Ok(())
@@ -137,21 +142,23 @@ impl Peer {
             }
             Message::PeerListResponse(peers) => {
                 let own_addr = self.get_listen_addr().await;
+                let mut sh = self.socket_handler.lock().await;
+                let mut ps = self.peer_set.lock().await;
                 for (id, listen_addr) in peers.iter() {
-                    let mut ps = self.peer_set.lock().await;
                     if ps.contains(id) || *listen_addr == own_addr {
                         continue;
                     } else {
                         ps.insert(id.clone());
-                        self.socket_handler.lock().await.connect(listen_addr).await?;
+                        sh.connect(listen_addr).await?;
                         self.send(Message::Connect(self.id.clone(), own_addr), listen_addr).await?
                     }
                 }
-                debug!("New peer list: {:?}", self.peer_set.lock().await);
+                debug!("New peer list: {:?}", ps);
             }
             Message::ConnectResponse(id, listen_addr) => {
-                self.socket_handler.lock().await.add_to_id_map(id.clone(), listen_addr).await?;
-                self.peer_set.lock().await.insert(id);
+                let mut sh = self.socket_handler.lock().await;
+                self.peer_set.lock().await.insert(id.clone());
+                sh.add_to_id_map(id, listen_addr).await?;
             }
             Message::GameMove(id, m) => {
                 debug!("I received move: {:?} from {:?}", m, id);
