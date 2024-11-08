@@ -15,3 +15,6 @@ time = { version = "0.3.36", features = ["formatting", "macros"] }
 strum = "0.26.3"
 strum_macros = "0.26.4"
 console-subscriber = "0.4.1"
+opentelemetry = "0.17.0"
+tracing-opentelemetry = "0.17.2" 
+opentelemetry-jaeger = "0.16.0"

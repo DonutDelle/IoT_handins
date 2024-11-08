@@ -1,22 +1,24 @@
 use color_eyre::eyre::Result;
-use tracing_subscriber::prelude::*;
-use tracing_subscriber::Layer;
+use opentelemetry::global;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use time::macros::format_description;
+use time::UtcOffset;
 use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 use tracing_subscriber::fmt::time::OffsetTime;
-use std::net::SocketAddr;
-use time::UtcOffset;
+use tracing_subscriber::prelude::*;
+use tracing_subscriber::Layer;
+use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
-mod tests;
-mod util;
+mod game;
+mod game_elements;
 mod messages;
 mod network;
 mod peer;
-mod game_elements;
-mod game;
-use peer::Peer;
+mod test_util;
+mod tests;
 use messages::Message;
+use peer::Peer;
 
 fn setup_tracing() {
     let env_filter = EnvFilter::builder()
@@ -31,8 +33,7 @@ fn setup_tracing() {
     );
 
     let c_layer = console_subscriber::spawn();
-    let subscriber = 
-        tracing_subscriber::fmt::layer()
+    let subscriber = tracing_subscriber::fmt::layer()
         // .with_env_filter(env_filter)
         // .with_file(true)
         // .compact()
@@ -41,67 +42,45 @@ fn setup_tracing() {
         .with_target(false)
         .with_filter(env_filter);
 
+    global::set_text_map_propagator(opentelemetry_jaeger::Propagator::new());
+    let tracer = opentelemetry_jaeger::new_pipeline()
+        .with_service_name("rovhul")
+        .install_simple().expect("Could not install opentelemetry tracer");
+    let opentelemetry = tracing_opentelemetry::layer().with_tracer(tracer);
+
     tracing_subscriber::registry()
         .with(c_layer)
         .with(subscriber)
+        .with(opentelemetry)
         .init();
 }
 
 #[tokio::main]
 async fn run() -> Result<()> {
-    let p1 = Arc::new(Peer::new(0,Some("Alpha")));
-    p1.clone().start().await?;
-    let p1_port = p1.listen_addr.lock().await.clone().port();
-    let mut peers: Vec<Arc<Peer>> = vec![];
+    use test_util::*;
 
-    for i in 0..5 {
-        let p = Arc::new(Peer::new(0,Some(&*format!("peer{}", i))));
-        p.clone().start().await?;
-        let p_clone = p.clone();
-        tokio::spawn(async move {
-            let _ = p_clone.connect("127.0.0.1", p1_port).await;
-        });
-        peers.push(p);
+    let peers = create_peers(3);
+    start_peers(&peers).await;
+
+    let p0_addr = peers[0].get_listen_addr().await;
+    for p in peers.iter().skip(1) {
+        peer_connect(p, p0_addr.port()).await;
     }
 
-    tokio::time::sleep(tokio::time::Duration::from_millis(5000)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
-    for p in peers.iter() {
-        p.send(Message::GetPeerList(p.id.clone()), &SocketAddr::new("127.0.0.1".parse()?, p1_port)).await?;
-        // tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+    for p in peers.iter().skip(1) {
+        verify_connected(&[peers[0].clone(), p.clone()]).await;
+
+        let msg = Message::GetPeerList(p.id.clone());
+        p.send(msg, &p0_addr)
+            .await
+            .expect("Could not send GetPeerList");
     }
-
-
-    // let p2 = Arc::new(Peer::new(0,Some("Bravo")));
-    // p2.clone().start().await?;
-    // let p2_clone = p2.clone();
-    // tokio::spawn(async move {
-    //     let _ = p2_clone.connect("127.0.0.1", p1_port).await;
-    // });
-
-    // tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
-    
-    // let p2_port = p2.listen_addr.lock().await.clone().port();
-    // let p3 = Arc::new(Peer::new(0,Some("Charlie")));
-    // p3.clone().start().await?;
-    // let addr = SocketAddr::new("127.0.0.1".parse()?, p2_port);
-    // let p3_clone = p3.clone();
-    // tokio::spawn(async move {
-    //     let _ = p3_clone.connect("127.0.0.1", p2_port).await;
-    // });
-    // tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
-    // p3.send(Message::GetPeerList("Charlie".to_string()), &addr).await?;
-    
 
     tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
 
-    println!("----------------------------------------------------------------------------------------------------");
-    println!("Alpha peer set: {:?}", p1.peer_set.lock().await);
-    
-    for p in peers.iter() {
-        println!("----------------------------------------------------------------------------------------------------");
-        println!("{:?} peer set: {:?}", p.id ,p.peer_set.lock().await);
-    };
+    verify_connected(&peers).await;
 
     Ok(())
 }
