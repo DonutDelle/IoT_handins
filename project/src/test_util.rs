@@ -7,14 +7,14 @@ pub fn create_peers(count: usize) -> Vec<Arc<Peer>> {
 }
 
 pub async fn verify_consistency(peer: &Peer) {
-    let peer_set = peer.peer_set.lock().await.clone();
     let id_map = peer.get_id_map().await;
-    let socket_map = peer.get_socket_map_keys().await;
+    let socket_map_keys = peer.get_socket_map_keys().await;
 
+    let peer_set = peer.peer_set.lock().await.clone();
     for id in peer_set.iter() {
         assert!(id_map.contains_key(id));
         let addr = id_map.get(id).unwrap();
-        assert!(socket_map.contains(addr));
+        assert!(socket_map_keys.contains(addr));
     }
 }
 
