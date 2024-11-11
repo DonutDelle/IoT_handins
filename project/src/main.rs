@@ -16,10 +16,12 @@ mod game_elements;
 mod messages;
 mod network;
 mod peer;
+mod cards;
+use peer::Peer;
+use messages::Message;
+use game_elements::*;
 mod test_util;
 mod tests;
-use messages::Message;
-use peer::Peer;
 
 #[derive(Parser, Debug)]
 #[command(about)]
