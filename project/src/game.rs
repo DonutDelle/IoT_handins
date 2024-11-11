@@ -15,6 +15,7 @@ pub struct Game {
     pub current_player: PeerID,
     pub deck: Deck,
     pub cardPile: Deck,
+    pub player_hand_sizes: Vec<usize>,
     pub turn: usize,
     pub passes_in_a_row: usize,
     pub direction: i8,
@@ -34,6 +35,7 @@ impl Game {
             players,
             deck: Vec::new(), 
             cardPile: Vec::new(),
+            player_hand_sizes: Vec::new(),
             turn: 0,  
             passes_in_a_row: 0,
             direction: 1,
@@ -75,6 +77,11 @@ impl Game {
         // Mental poker call
     }
 
+    pub fn deal_hands(&mut self) { // Insert player many numbers in player_hand_sizes field
+        self.player_hand_sizes.clear();
+        // Set hands for players (need Kristian)
+    }
+
     pub fn make_move(&mut self, next_move: &Move) -> Result<()> {
         if self.is_move_valid(next_move) == false {
             return Err(eyre!("Move is not valid"));
@@ -88,12 +95,15 @@ impl Game {
                 }
             }
             Move::BreakIn(mover, cards) => {
+                self.subtract_hand_cards(mover.clone(), cards.len());
                 self.setup_for_new_game(mover.clone(), None);
             }
-            Move::BoardClear(mover, cards) => {
+            Move::BoardClear(mover, card) => {
+                self.subtract_hand_cards(mover.clone(), 1);
                 self.setup_for_new_game(mover.clone(), None);
             }
             Move::PlayCards(mover, cards) => {
+                self.subtract_hand_cards(mover.clone(), cards.len());
                 self.cardPile.extend(cards.clone());
                 self.last_played_cards = Some(cards.clone());
                 self.last_player = mover.clone();
@@ -102,10 +112,22 @@ impl Game {
                 self.current_player = self.players[self.turn % self.players.len()].clone();
             } 
         }
-        Ok(())
+        
+        Ok(()) // Check for win and return ?
     }
-    
-    
+
+    fn subtract_hand_cards(&mut self, mover: PeerID, cards: usize) {
+        let index = self.players.iter().position(|p| *p == mover).expect("Moving player is not in player list");
+        self.player_hand_sizes[index] -= cards;
+    }
+
+    fn enough_cards_in_hand(&self, mover: PeerID, cards: usize) -> bool{
+        let index = self.players.iter().position(|p| *p == mover).expect("Moving player is not in player list");
+        if self.player_hand_sizes[index] < cards {
+            return false
+        }
+        return true
+    }
 
     pub fn is_move_valid(&self, next_move: &Move) -> bool {
         match next_move {
@@ -118,6 +140,9 @@ impl Game {
             Move::BoardClear(mover, card) => {
                 if *mover != self.current_player {
                     return false;
+                }
+                if !self.enough_cards_in_hand(mover.clone(), 1) {
+                    return false
                 }
                 match card {
                     Card::Joker(_) => {
@@ -138,6 +163,9 @@ impl Game {
             Move::BreakIn(mover, cards) => {
                 if cards.len() == 0 {
                     return false;
+                }
+                if !self.enough_cards_in_hand(mover.clone(), cards.len()) {
+                    return false
                 }
                 if let Some(last_played) = &self.last_played_cards {
                     if cards.len() == 1  {
@@ -188,8 +216,14 @@ impl Game {
                 }
             }
             Move::PlayCards(mover, cards) => {
+                if *mover != self.current_player {
+                    return false;
+                }
                 if cards.len() == 0 || cards.len() > 4 {
                     return false;
+                }
+                if !self.enough_cards_in_hand(mover.clone(), cards.len()) {
+                    return false
                 }
                 if let Some(last_play) = &self.last_played_cards {
                     if cards.len() != last_play.len() {
