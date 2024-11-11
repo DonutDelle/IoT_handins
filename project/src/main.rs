@@ -13,6 +13,7 @@ use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
 mod game;
 mod game_elements;
+mod BasicPadding;
 mod messages;
 mod network;
 mod peer;

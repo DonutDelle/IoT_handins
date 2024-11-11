@@ -21,7 +21,7 @@ pub enum Message {
     DealerShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), //(from, to, enc_dealer_cardkeys(enc_user(card))),
     ParticipantShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), // (from, to, enc_user_cardkeys(enc_dealer_cardkeys(card)))
     RequestPrivateCard(PeerID, PeerID, usize), // (from, to, card)
-    RespondPrivateCard(PeerID, PeerID, Vec<u8>, usize), // (from, to, enc_card, index)
+    RespondPrivateCard(PeerID, PeerID, RsaPrivateKey, usize), // (from, to, enc_card, index)
     RevealPrivateCard(PeerID, PeerID, RsaPrivateKey, usize), // (from, To, private key, index)
     BroadCastPrivateCard(PeerID, RsaPrivateKey, usize) //(from, private key, index)
 }
