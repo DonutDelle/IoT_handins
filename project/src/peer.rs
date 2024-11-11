@@ -45,7 +45,7 @@ impl Peer {
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn get_socket_map_keys(&self) -> Vec<SocketAddr> {
-        self.socket_handler.lock().await.socket_map.lock().await.keys().cloned().collect()
+        self.socket_handler.lock().await.socket_tx_map.lock().await.keys().cloned().collect()
     }
 
     #[instrument(skip_all, fields(id = %self.id))]

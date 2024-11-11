@@ -70,27 +70,14 @@ fn setup_tracing(enable_jaeger: bool) {
 #[tokio::main]
 async fn run() -> Result<()> {
     use test_util::*;
-
-    let peers = create_peers(3);
+    let peers = create_peers(2);
     start_peers(&peers).await;
 
-    let p0_addr = peers[0].get_listen_addr().await;
-    for p in peers.iter().skip(1) {
-        peer_connect(p, p0_addr.port()).await;
-    }
+    let p2_addr = peers[1].get_listen_addr().await;
+
+    peer_connect(&peers[0], p2_addr.port()).await;
 
     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-
-    for p in peers.iter().skip(1) {
-        verify_connected(&[peers[0].clone(), p.clone()]).await;
-
-        let msg = Message::GetPeerList(p.id.clone());
-        p.send(msg, &p0_addr)
-            .await
-            .expect("Could not send GetPeerList");
-    }
-
-    tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
 
     verify_connected(&peers).await;
 
