@@ -6,7 +6,7 @@ edition = "2021"
 [dependencies]
 serde_json = "1.0.128"
 serde = { version = "1.0.210", features = ["derive"] }
-tokio = { version = "1.40.0", features = ["full"] }
+tokio = { version = "1.40.0", features = ["full", "tracing"] }
 uuid = { version = "1.10.0", features = ["v4", "serde"] }
 color-eyre = "0.6.3"
 tracing = "0.1.40"
@@ -17,3 +17,8 @@ strum = "0.26.3"
 strum_macros = "0.26.4"
 rand = "0.8.5"
 bincode = "1.3.3"
+console-subscriber = "0.4.1"
+opentelemetry = "0.17.0"
+tracing-opentelemetry = "0.17.2" 
+opentelemetry-jaeger = "0.16.0"
+clap = { version = "4.5.20", features = ["derive"] }
