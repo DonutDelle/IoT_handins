@@ -1,3 +1,4 @@
+use rsa::RsaPrivateKey;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use std::net::SocketAddr;
@@ -20,7 +21,9 @@ pub enum Message {
     DealerShuffleAlpha(PeerID, Vec<Vec<u8>>), //(from, enc_dealer(card))
     ParticipantShuffleAlpha(PeerID, Vec<Vec<u8>>), //(from, enc_user(enc_dealer(card)))
     DealerShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), //(from, to, enc_dealer_cardkeys(enc_user(card))),
-    ParticipantShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>) // (from, to, enc_user_cardkeys(enc_dealer_cardkeys(card)))
+    ParticipantShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), // (from, to, enc_user_cardkeys(enc_dealer_cardkeys(card)))
+    RequestPrivateCard(PeerID, PeerID, usize), // (from, to, card)
+    RespondPrivateCard(PeerID, PeerID, Vec<u8>, usize), // (from, to, enc_card, index)
+    RevealPrivateCard(PeerID, PeerID, RsaPrivateKey, usize), // (from, To, private key, index)
+    BroadCastPrivateCard(PeerID, RsaPrivateKey, usize) //(from, private key, index)
 }
-
-
