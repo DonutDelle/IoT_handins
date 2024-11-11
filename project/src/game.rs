@@ -77,9 +77,17 @@ impl Game {
         // Mental poker call
     }
 
-    pub fn deal_hands(&mut self) { // Insert player many numbers in player_hand_sizes field
-        self.player_hand_sizes.clear();
+    pub fn deal_hands(&mut self, cards: Vec<usize>) { // Insert player many numbers in player_hand_sizes field
+        self.player_hand_sizes = cards;
         // Set hands for players (need Kristian)
+    }
+
+    pub fn get_winner(&self) -> Option<PeerID> {
+        if let Some(index) = self.player_hand_sizes.clone().into_iter().position(|i| i == 0) {
+            return Some(self.players[index].clone())
+        } else {
+            return None
+        }
     }
 
     pub fn make_move(&mut self, next_move: &Move) -> Result<()> {
@@ -90,7 +98,7 @@ impl Game {
             Move::Pass(_) => {
                 self.passes_in_a_row += 1;
                 self.turn += 1;
-                if self.passes_in_a_row == self.players.len() {
+                if self.passes_in_a_row >= self.players.len()-1 {
                     self.setup_for_new_game(self.last_player.clone(), None);
                 }
             }
@@ -106,10 +114,22 @@ impl Game {
                 self.subtract_hand_cards(mover.clone(), cards.len());
                 self.cardPile.extend(cards.clone());
                 self.last_played_cards = Some(cards.clone());
-                self.last_player = mover.clone();
                 self.passes_in_a_row = 0;
                 self.turn += 1;
-                self.current_player = self.players[self.turn % self.players.len()].clone();
+                if self.cardPile.len() >= 4 {
+                    for i in self.cardPile.len()-4..self.cardPile.len()-1 {
+                        if self.cardPile[i] != self.cardPile[i+1] {
+                            self.last_player = mover.clone();
+                            self.current_player = self.players[self.turn % self.players.len()].clone();
+                            return Ok(())
+                        }
+                    }
+                    self.setup_for_new_game(mover.clone(), None);
+                } else {
+                    self.last_player = mover.clone();
+                    self.current_player = self.players[self.turn % self.players.len()].clone();
+                }
+
             } 
         }
         
@@ -133,6 +153,9 @@ impl Game {
         match next_move {
             Move::Pass(mover) => {
                 if *mover != self.current_player {
+                    return false;
+                }
+                if self.last_played_cards == None {
                     return false;
                 }
                 true
@@ -229,9 +252,16 @@ impl Game {
                     if cards.len() != last_play.len() {
                         return false;
                     }
+                    if cards.len() == 1 && (cards[0].rank() < last_play[0].rank()){
+                        return false;
+                    }
                     let mut valid = true;
-                    for i in 0..cards.len() {
-                        if cards[i] != last_play[i] { 
+                    for i in 0..cards.len()-1 {
+                        if cards[i].rank() < last_play[i].rank() { 
+                            valid = false;
+                            break;
+                        }
+                        if cards[i].rank() != cards[i+1].rank() {
                             valid = false;
                             break;
                         }
