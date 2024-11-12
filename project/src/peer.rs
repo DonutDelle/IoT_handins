@@ -13,8 +13,8 @@ use crate::network::SocketHandler;
 
 #[derive(Debug)]
 pub struct Peer {
-    pub peer_set: Mutex<HashSet<String>>,
-    pub id: String,
+    pub peer_set: Mutex<HashSet<PeerID>>,
+    pub id: PeerID,
     pub socket_handler: Mutex<SocketHandler>,
     rx: Mutex<Receiver<ChannelMsg>>,
     pub listen_addr: Mutex<SocketAddr>,
@@ -44,12 +44,12 @@ impl Peer {
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn get_socket_map_keys(&self) -> Vec<String> {
+    pub async fn get_socket_map_keys(&self) -> Vec<PeerID> {
         self.socket_handler.lock().await.socket_tx_map.lock().await.keys().cloned().collect()
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn get_id_map(&self) -> HashMap<String, SocketAddr> {
+    pub async fn get_id_map(&self) -> HashMap<PeerID, SocketAddr> {
         self.socket_handler.lock().await.id_map.lock().await.clone()
     }
 
@@ -85,7 +85,7 @@ impl Peer {
 
     
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn send(&self, msg: Message, dst: &String) -> Result<()> {
+    pub async fn send(&self, msg: Message, dst: &PeerID) -> Result<()> {
         self.socket_handler.lock().await.send(msg, dst).await
     }
     
@@ -111,7 +111,7 @@ impl Peer {
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    async fn handle_message(self: Arc<Self>, msg: Message, sender: &String) -> Result<()> {
+    async fn handle_message(self: Arc<Self>, msg: Message, sender: &PeerID) -> Result<()> {
         info!("Handling message: {:?}", msg);
         match msg {
             Message::GetPeerList(_sender_id) => {
@@ -131,6 +131,7 @@ impl Peer {
                         continue;
                     } else {
                         ps.insert(id.clone());
+                        drop(ps);
                         self.socket_handler.lock().await.connect(listen_addr).await?;
                     }
                 }

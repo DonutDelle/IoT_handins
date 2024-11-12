@@ -90,9 +90,10 @@ async fn run() -> Result<()> {
     let msg = Message::GetPeerList(peers[2].id.clone());
     peers[2].send(msg, &p0_id).await.expect("Could not send GetPeerList");
 
-    tokio::time::sleep(tokio::time::Duration::from_millis(100000)).await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
     verify_connected(&peers).await;
+
     Ok(())
 }
 
