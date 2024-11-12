@@ -13,8 +13,7 @@ pub async fn verify_consistency(peer: &Peer) {
 
     for id in peer_set.iter() {
         assert!(id_map.contains_key(id));
-        let addr = id_map.get(id).unwrap();
-        assert!(socket_map.contains(addr));
+        assert!(socket_map.contains(id));
     }
 }
 
