@@ -7,7 +7,6 @@ use tracing::{error, info, instrument, debug};
 use uuid::Uuid;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Receiver;
-use std::fmt;
 
 use crate::messages::*;
 use crate::network::SocketHandler;
@@ -85,7 +84,7 @@ impl Peer {
     pub async fn connect(&self, ip: &str, port: u16) -> Result<()> {
         let addr = SocketAddr::new(ip.parse()?, port);
         let mut sh = self.socket_handler.lock().await;
-        let pid = sh.connect(&addr).await?;
+        let pid = sh.connect(&addr, &self.get_listen_addr().await).await?;
         self.peer_set.lock().await.insert(pid);
         Ok(())
     }
@@ -141,9 +140,7 @@ impl Peer {
                     } else {
                         let ip = listen_addr.ip().to_string();
                         let port = listen_addr.port();
-                        // self.connect(&ip, port).await?;
-                        let msg = Message::Hello("Hello".to_string());
-                        self.send(msg, id).await?;
+                        self.connect(&ip, port).await?;
                     }
                 }
                 debug!("New peer list: {:?}", self.peer_set.lock().await);

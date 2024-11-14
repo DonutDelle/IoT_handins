@@ -1,15 +1,13 @@
 use clap::Parser;
 use color_eyre::eyre::Result;
 use opentelemetry::global;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use time::macros::format_description;
 use time::UtcOffset;
 use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 use tracing_subscriber::fmt::time::OffsetTime;
-use tracing_subscriber::prelude::*;
 use tracing_subscriber::Layer;
-use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 mod game;
 mod game_elements;
@@ -71,24 +69,29 @@ fn setup_tracing(enable_jaeger: bool) {
 async fn run() -> Result<()> {
     use test_util::*;
 
-    let peers = create_peers(2);
+    let peers = create_peers(15);
     start_peers(&peers).await;
 
-    let p1 = peers[0].clone();
-    let p2 = peers[1].clone();
+    let p0_addr = peers[0].get_listen_addr().await;
+    let p0_id = peers[0].id.clone();
+    for p in peers.iter().skip(1) {
+        peer_connect(p, p0_addr.port()).await;
+    }
 
-    let p2_addr = p2.get_listen_addr().await;
+    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
-    peer_connect(&p1, p2_addr.port()).await;
+    for p in peers.iter().skip(1) {
+        verify_connected(&[peers[0].clone(), p.clone()]).await;
+
+        let msg = Message::GetPeerList(p.id.clone());
+        p.send(msg, &p0_id)
+            .await
+            .expect("Could not send GetPeerList");
+    }
 
     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
     verify_connected(&peers).await;
-
-    //
-    // let msg = Message::GetPeerList(p1.id.clone());
-    // p1.send(msg, &p2.id).await.expect("Could not send GetPeerList");
-    // tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
 
     Ok(())
 }

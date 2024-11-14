@@ -22,6 +22,7 @@ pub struct SocketHandler {
 }
 
 impl SocketHandler {
+    #[instrument(skip_all)]
     pub fn new(owner_id: PeerID, return_channel: Sender<ChannelMsg>) -> Self {
         SocketHandler {
             socket_tx_map: Arc::new(Mutex::new(HashMap::new())),
@@ -31,8 +32,10 @@ impl SocketHandler {
         }
     }
 
+    #[instrument(skip_all)]
     pub async fn add_to_id_map(&mut self, id: PeerID, listen_addr: &SocketAddr) -> Result<()> {
         self.id_map.lock().await.insert(id, *listen_addr);
+        debug!("Updated id_map: {:?}", self.id_map.lock().await);
         Ok(())
     }
 
@@ -50,22 +53,21 @@ impl SocketHandler {
     pub async fn add_peer(&mut self, id: PeerID, listen_addr: &SocketAddr) -> Result<()> {
         debug!("Connecting to {}", listen_addr);
         self.add_to_id_map(id.clone(), listen_addr).await?;
-        debug!("Updated id_map: {:?}", self.id_map.lock().await);
         info!("Added peer {}", id);
         Ok(())
     }
 
     #[instrument(skip_all)]
-    pub async fn connect(&mut self, listen_addr: &SocketAddr) -> Result<PeerID> {
+    pub async fn connect(&mut self, target_listen_addr: &SocketAddr, own_listen_addr: &SocketAddr) -> Result<PeerID> {
         let mut tries = 0;
         let stream = loop {
-            match TcpStream::connect(&listen_addr).await {
+            match TcpStream::connect(&target_listen_addr).await {
                 Ok(stream) => break Ok(stream),
                 e @ Err(_) => {
-                    warn!("Failed to connect to {}. Retrying...", listen_addr);
+                    warn!("Failed to connect to {}. Retrying...", target_listen_addr);
                     tries += 1;
                     if tries >= 3 {
-                        error!("Failed to connect to {}. Giving up.", listen_addr);
+                        error!("Failed to connect to {}. Giving up.", target_listen_addr);
                         break e;
                     };
                     tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
@@ -81,7 +83,7 @@ impl SocketHandler {
             Self::handle_socket_write(wr_half, socket_rx, &"Unknown".to_string(), oid).await
         });
 
-        let msg = Message::Connect(self.owner_id.clone(), *listen_addr);
+        let msg = Message::Connect(self.owner_id.clone(), *own_listen_addr);
         socket_tx.send(msg)?;
 
         let id = 'block: {
@@ -109,13 +111,12 @@ impl SocketHandler {
             };
         };
 
-        self.add_to_id_map(id.clone(), listen_addr).await?;
-        debug!("Updated id_map: {:#?}", self.id_map.lock().await);
+        self.add_to_id_map(id.clone(), target_listen_addr).await?;
         let mut lock = self.socket_tx_map.lock().await;
         lock.insert(id.clone(), socket_tx);
 
         let peer_channel = self.peer_tx.clone();
-        let listen_addr = *listen_addr;
+        let listen_addr = *target_listen_addr;
         let oid = self.owner_id.clone();
         let idc = id.clone();
         debug!("Succesfully connected to: {}", listen_addr);
@@ -218,7 +219,7 @@ impl SocketHandler {
         }
     }
 
-    #[instrument(skip_all, fields(id = owner_id))]
+    #[instrument(skip(wr_half, rx))]
     async fn handle_socket_write(
         mut wr_half: OwnedWriteHalf,
         mut rx: UnboundedReceiver<Message>,
