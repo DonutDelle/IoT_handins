@@ -7,6 +7,7 @@ use tracing::{error, info, instrument, debug};
 use uuid::Uuid;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Receiver;
+use std::fmt;
 
 use crate::messages::*;
 use crate::network::SocketHandler;
@@ -19,6 +20,12 @@ pub struct Peer {
     rx: Mutex<Receiver<ChannelMsg>>,
     pub listen_addr: Mutex<SocketAddr>,
 }
+
+// impl fmt::Debug for Peer {
+//     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+//         write!(f, "{}", self.id)
+//     }
+// }
 
 impl Peer {
     pub fn new(listen_port: u16, name: Option<&str>) -> Peer {
@@ -117,7 +124,7 @@ impl Peer {
             Message::GetPeerList(_sender_id) => {
                 let mut sh = self.socket_handler.lock().await;
                 let pm = sh.get_peer_map().await;
-                info!("Here is my list of peers you can get: {:?}", pm);
+                info!("Responding with list of peers: {:?}", pm);
                 sh.send(
                     Message::PeerListResponse(pm),
                     sender,
@@ -126,13 +133,17 @@ impl Peer {
             Message::PeerListResponse(peers) => {
                 let own_addr = self.get_listen_addr().await;
                 for (id, listen_addr) in peers.iter() {
-                    let mut ps = self.peer_set.lock().await;
-                    if ps.contains(id) || *listen_addr == own_addr {
+                    let ps = self.peer_set.lock().await;
+                    let already_connected = ps.contains(id);
+                    drop(ps);
+                    if already_connected || *listen_addr == own_addr {
                         continue;
                     } else {
-                        ps.insert(id.clone());
-                        drop(ps);
-                        self.socket_handler.lock().await.connect(listen_addr).await?;
+                        let ip = listen_addr.ip().to_string();
+                        let port = listen_addr.port();
+                        // self.connect(&ip, port).await?;
+                        let msg = Message::Hello("Hello".to_string());
+                        self.send(msg, id).await?;
                     }
                 }
                 debug!("New peer list: {:?}", self.peer_set.lock().await);

@@ -110,6 +110,7 @@ impl SocketHandler {
         };
 
         self.add_to_id_map(id.clone(), listen_addr).await?;
+        debug!("Updated id_map: {:#?}", self.id_map.lock().await);
         let mut lock = self.socket_tx_map.lock().await;
         lock.insert(id.clone(), socket_tx);
 
@@ -198,6 +199,7 @@ impl SocketHandler {
 
             socket_tx_map.lock().await.insert(id.clone(), socket_tx);
             id_map.lock().await.insert(id.clone(), listen_addr);
+            debug!("Updated id_map: {:#?}", id_map.lock().await);
 
             let oid = owner_id.clone();
             let pid = id.clone();

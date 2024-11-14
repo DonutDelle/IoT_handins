@@ -15,6 +15,7 @@ pub enum Message {
     PeerListResponse(HashMap<String,SocketAddr>), // Map of PeerID to LISTENING address
     ConnectResponse(PeerID, SocketAddr), // Sender's ID and the adrees sender is LISTENING on
     GameMove(PeerID, Move), // Sender's ID and the move
+    Hello(String),
 }
 
 

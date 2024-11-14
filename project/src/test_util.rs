@@ -3,7 +3,9 @@ use std::collections::HashSet;
 use crate::*;
 
 pub fn create_peers(count: usize) -> Vec<Arc<Peer>> {
-    (0..count).map(|_| Arc::new(Peer::new(0, None))).collect()
+    (0..count)
+        .map(|i| Arc::new(Peer::new(0, Some(&format!("peer{}", i + 1)))))
+        .collect()
 }
 
 pub async fn verify_consistency(peer: &Peer) {

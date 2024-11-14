@@ -17,7 +17,7 @@ mod tests {
 
         verify_connected(&peers).await;
     }
-    
+
     #[tokio::test]
     async fn test_get_peerlist_3_peers() {
         let peers = create_peers(3);
