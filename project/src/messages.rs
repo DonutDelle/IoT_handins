@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crate::game_elements::*;
 
 
-pub type ChannelMsg = (Message, SocketAddr);
+pub type ChannelMsg = (Message, String);
 pub type PeerID = String;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

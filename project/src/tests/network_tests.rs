@@ -17,12 +17,13 @@ mod tests {
 
         verify_connected(&peers).await;
     }
-    
+
     #[tokio::test]
     async fn test_get_peerlist_3_peers() {
         let peers = create_peers(3);
         start_peers(&peers).await;
 
+        let p0_id = peers[0].id.clone();
         let p0_addr = peers[0].get_listen_addr().await;
         peer_connect(&peers[1], p0_addr.port()).await;
         peer_connect(&peers[2], p0_addr.port()).await;
@@ -33,10 +34,10 @@ mod tests {
         verify_connected(&[peers[0].clone(), peers[2].clone()]).await;
 
         let msg = Message::GetPeerList(peers[1].id.clone());
-        peers[1].send(msg, &p0_addr).await.expect("Could not send GetPeerList");
+        peers[1].send(msg, &p0_id).await.expect("Could not send GetPeerList");
 
         let msg = Message::GetPeerList(peers[2].id.clone());
-        peers[2].send(msg, &p0_addr).await.expect("Could not send GetPeerList");
+        peers[2].send(msg, &p0_id).await.expect("Could not send GetPeerList");
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
@@ -49,6 +50,7 @@ mod tests {
         start_peers(&peers).await;
 
         let p0_addr = peers[0].get_listen_addr().await;
+        let p0_id = peers[0].id.clone();
         for p in peers.iter().skip(1) {
             peer_connect(p, p0_addr.port()).await;
         }
@@ -59,7 +61,7 @@ mod tests {
             verify_connected(&[peers[0].clone(), p.clone()]).await;
 
             let msg = Message::GetPeerList(p.id.clone());
-            p.send(msg, &p0_addr).await.expect("Could not send GetPeerList");
+            p.send(msg, &p0_id).await.expect("Could not send GetPeerList");
         }
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
