@@ -9,7 +9,7 @@ use crate::messages::PeerID;
 
 pub type Deck = Vec<Card>;
 
-#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Eq, Hash)]
+#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Eq, Hash, PartialOrd)]
 pub enum Card {
     Card(Suit, Rank),
     Joker(usize),
@@ -30,7 +30,7 @@ impl Card {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Default, Eq, Hash)]
+#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Default, Eq, Hash, PartialOrd)]
 pub enum Suit {
     Spades = 3,
     Hearts = 4,
@@ -38,7 +38,7 @@ pub enum Suit {
     #[default]Clubs = 6,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Eq, Hash, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, EnumIter, PartialEq, Eq, Hash, Default, PartialOrd)]
 pub enum Rank {
     Three = 3,
     Four = 4,
