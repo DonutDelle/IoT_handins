@@ -1,10 +1,6 @@
 use color_eyre::eyre::eyre;
 use strum::IntoEnumIterator; 
-use strum_macros::EnumIter; 
 use color_eyre::eyre::Result;
-
-
-
 
 use crate::game_elements::*;
 use crate::messages::*;
@@ -14,7 +10,7 @@ pub struct Game {
     pub players: Vec<PeerID>,
     pub current_player: PeerID,
     pub deck: Deck,
-    pub cardPile: Deck,
+    pub card_pile: Deck,
     pub player_hand_sizes: Vec<usize>,
     pub turn: usize,
     pub passes_in_a_row: usize,
@@ -34,7 +30,7 @@ impl Game {
             last_player: players[0].clone(),
             players,
             deck: Vec::new(), 
-            cardPile: Vec::new(),
+            card_pile: Vec::new(),
             player_hand_sizes: Vec::new(),
             turn: 0,  
             passes_in_a_row: 0,
@@ -48,7 +44,7 @@ impl Game {
     pub fn setup_for_new_game(&mut self, starting_player: PeerID, direction: Option<i8>) {
         self.current_player = starting_player.clone();
         self.passes_in_a_row = 0;
-        self.cardPile.clear();
+        self.card_pile.clear();
         self.last_move = None;
         self.last_played_cards = None;
         self.last_player = starting_player.clone();
@@ -83,15 +79,11 @@ impl Game {
     }
 
     pub fn get_winner(&self) -> Option<PeerID> {
-        if let Some(index) = self.player_hand_sizes.clone().into_iter().position(|i| i == 0) {
-            return Some(self.players[index].clone())
-        } else {
-            return None
-        }
+        self.player_hand_sizes.iter().position(|i| *i == 0).map(|index| self.players[index].clone())
     }
 
     pub fn make_move(&mut self, next_move: &Move) -> Result<()> {
-        if self.is_move_valid(next_move) == false {
+        if !self.is_move_valid(next_move) {
             return Err(eyre!("Move is not valid"));
         }
         match next_move {
@@ -107,19 +99,19 @@ impl Game {
                 self.subtract_hand_cards(mover.clone(), cards.len());
                 self.setup_for_new_game(mover.clone(), None);
             }
-            Move::BoardClear(mover, card) => {
+            Move::BoardClear(mover, _card) => {
                 self.subtract_hand_cards(mover.clone(), 1);
                 self.setup_for_new_game(mover.clone(), None);
             }
             Move::PlayCards(mover, cards) => {
                 self.subtract_hand_cards(mover.clone(), cards.len());
-                self.cardPile.extend(cards.clone());
+                self.card_pile.extend(cards.clone());
                 self.last_played_cards = Some(cards.clone());
                 self.passes_in_a_row = 0;
                 self.turn += 1;
-                if self.cardPile.len() >= 4 {
-                    for i in self.cardPile.len()-4..self.cardPile.len()-1 {
-                        if self.cardPile[i] != self.cardPile[i+1] {
+                if self.card_pile.len() >= 4 {
+                    for i in self.card_pile.len()-4..self.card_pile.len()-1 {
+                        if self.card_pile[i] != self.card_pile[i+1] {
                             self.last_player = mover.clone();
                             self.current_player = self.players[self.turn % self.players.len()].clone();
                             return Ok(())
@@ -147,7 +139,7 @@ impl Game {
         if self.player_hand_sizes[index] < cards {
             return false
         }
-        return true
+        true
     }
 
     pub fn is_move_valid(&self, next_move: &Move) -> bool {
@@ -156,7 +148,7 @@ impl Game {
                 if *mover != self.current_player {
                     return false;
                 }
-                if self.last_played_cards == None {
+                if self.last_played_cards.is_none() {
                     return false;
                 }
                 true
@@ -173,19 +165,13 @@ impl Game {
                         true
                     }
                     Card::Card(_, rank) => {
-                        match rank {
-                            Rank::Ten => {
-                                true
-                            }
-                            _ => {
-                                false
-                            }
-                        }
+                        matches!(rank, Rank::Ten)
                     }
+                    
                 }
             }
             Move::BreakIn(mover, cards) => {
-                if cards.len() == 0 {
+                if cards.is_empty() {
                     return false;
                 }
                 if !self.enough_cards_in_hand(mover.clone(), cards.len()) {
@@ -208,7 +194,7 @@ impl Game {
                                             return false;
                                         }
                                         let mut cards_stack_size = 0;
-                                        for c in self.cardPile.iter().rev() { // Check how many cards of the same rank are played in a row
+                                        for c in self.card_pile.iter().rev() { // Check how many cards of the same rank are played in a row
                                             if c.rank() == Some(stack_rank.clone()) {
                                                 cards_stack_size += 1;
                                             } else {
@@ -243,7 +229,7 @@ impl Game {
                 if *mover != self.current_player {
                     return false;
                 }
-                if cards.len() == 0 || cards.len() > 4 {
+                if cards.is_empty() || cards.len() > 4 {
                     return false;
                 }
                 if !self.enough_cards_in_hand(mover.clone(), cards.len()) {
@@ -268,26 +254,24 @@ impl Game {
                         }
                     }
                     valid
+                } else if cards.len() == 1 {
+                    true
                 } else {
-                    if cards.len() == 1 {
-                        return true;
-                    } else {
-                        let mut valid = true;
-                        for i in 0..cards.len()-1 {
-                            if cards[i].rank() == None { // Multiple cards were played where one was a joker
-                                valid = false;
-                                break;
-                            } else if cards[i].rank() == Some(Rank::Ten) { // Multiple cards were played where one was a ten
-                                valid = false;
-                                break;
-                            }
-                            if cards[i].rank() != cards[i+1].rank() {
-                                valid = false;
-                                break;
-                            }
+                    let mut valid = true;
+                    for i in 0..cards.len()-1 {
+                        if cards[i].rank().is_none() { // Multiple cards were played where one was a joker
+                            valid = false;
+                            break;
+                        } else if cards[i].rank() == Some(Rank::Ten) { // Multiple cards were played where one was a ten
+                            valid = false;
+                            break;
                         }
-                        valid
+                        if cards[i].rank() != cards[i+1].rank() {
+                            valid = false;
+                            break;
+                        }
                     }
+                    valid
                 }
             }
         }

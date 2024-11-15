@@ -1,18 +1,17 @@
 use crate::{main, messages::*};
 use crate::{game_elements::*, peer::Peer};
 use bincode::{Error, ErrorKind};
-use num_bigint::{BigUint};
+use num_bigint::BigUint;
 use num_prime::RandPrime;
 use num_integer::Integer;
 use rand::rngs::StdRng;
-use tracing_subscriber::field::display::Messages;
 use std::collections::HashMap;
 use strum::IntoEnumIterator;
 use tracing::{debug, error, info, instrument, warn};
 use color_eyre::eyre::{eyre, Result};
 
 use rand::seq::SliceRandom;
-use rand::{thread_rng, Rng, SeedableRng};
+use rand::{thread_rng, Rng};
 
 /*
 This explain the mental poker flow (pre-requisite is that the peers is already in the p2p network):
@@ -61,16 +60,16 @@ pub struct DecryptionKey{
 impl Cards {
     pub fn new(jokers: i32, id: PeerID, dealer: PeerID) -> Cards {
         let mut cardkeys: Vec<(EncryptionKey, DecryptionKey)> = Vec::new();
-        let mut cardList: Vec<Card> = Vec::new();
+        let mut card_list: Vec<Card> = Vec::new();
         for suit in Suit::iter() {
             for rank in Rank::iter() {
-                cardkeys.push(keyGen());
-                cardList.push(Card::Card(suit.clone(), rank));
+                cardkeys.push(key_gen());
+                card_list.push(Card::Card(suit.clone(), rank));
             }
         }
         for joker in 1..(jokers + 1) {
-            cardkeys.push(keyGen());
-            cardList.push(Card::Joker(joker as usize));
+            cardkeys.push(key_gen());
+            card_list.push(Card::Joker(joker as usize));
         }
 
         let vec: Vec<Vec<u8>> = Vec::new();
@@ -78,9 +77,9 @@ impl Cards {
 
         Cards {
             keys: cardkeys,
-            shuffle_key: self::keyGen(),
-            id: id,
-            card_list: cardList,
+            shuffle_key: self::key_gen(),
+            id,
+            card_list,
             enc_cards: vec,
             dealer_set,
             dealer
@@ -88,11 +87,11 @@ impl Cards {
     }
 
     pub fn dealer_shuffle_alpha(&self, peers: usize) -> Vec<Message> { //todo refactor
-        let mut encryptedDecks: Vec<Message> = Vec::new();
+        let mut encrypted_decks: Vec<Message> = Vec::new();
 
-        let mut encCard: Vec<Vec<u8>> = Vec::new();
+        let mut enc_card: Vec<Vec<u8>> = Vec::new();
         for card in self.card_list.iter() {
-            let ser_card_option = Cards::cardSerialize(card);
+            let ser_card_option = Cards::card_serialize(card);
 
             let ser_card = match ser_card_option {
                 Ok(bits) => bits,
@@ -103,19 +102,18 @@ impl Cards {
             let c = match c_option {
                 Ok(bits) => bits,
                 Err(err) => {
-                    dbg!(err);
-                    panic!("could not encrypt")
+                    panic!("could not encrypt: {}", err)
                 },
             };
 
-            encCard.push(c.clone());
+            enc_card.push(c.clone());
         }
-        encCard.shuffle(&mut thread_rng());
+        enc_card.shuffle(&mut thread_rng());
         for _ in 0..peers {
-            encryptedDecks.push(Message::DealerShuffleAlpha(self.id.clone(), encCard.clone()));
+            encrypted_decks.push(Message::DealerShuffleAlpha(self.id.clone(), enc_card.clone()));
         }
 
-        encryptedDecks
+        encrypted_decks
     }
 
     pub fn participant_shuffle_alpha(&self, message: Message) -> Message { //todo  peers need to shuffle the same way
@@ -123,31 +121,30 @@ impl Cards {
             Message::DealerShuffleAlpha(_, vec) => vec,
             _ => panic!("wrong message")
         };
-        let mut encCard: Vec<Vec<u8>> = Vec::new();
+        let mut enc_card: Vec<Vec<u8>> = Vec::new();
 
-        for (card_ser) in ser_cards.iter() {
+        for card_ser in ser_cards.iter() {
             let card_enc = Cards::encrypt(&self.shuffle_key.0, card_ser);
 
-            encCard.push(
+            enc_card.push(
                 match card_enc {
                     Ok(bits) => bits,
                     Err(err) => {
-                        dbg!(err);
-                        panic!("could not encrypt")
+                        panic!("could not encrypt: {}", err)
                     },
                 });
 
             //encCard.shuffle(&mut thread_rng());//todo shuffle has to be identical
         }
 
-        Message::ParticipantShuffleAlpha(self.id.clone(), encCard)
+        Message::ParticipantShuffleAlpha(self.id.clone(), enc_card)
     }
 
     pub fn dealer_shuffle_beta(&self, decks: Vec<Message>) -> Vec<Message> { //Should only take List<ParticipantShuffleAlpha>
         let mut messages: Vec<Message> = Vec::new();
         for deck in decks.iter() {
             match deck {
-                Message::ParticipantShuffleAlpha(peerId, vec) => {
+                Message::ParticipantShuffleAlpha(peer_id, vec) => {
                     let mut encrypted_deck: Vec<Vec<u8>> = Vec::new();
                     for (i, card) in vec.iter().enumerate() {
                         let c_option = Cards::decrypt(&self.shuffle_key.1, card);
@@ -165,7 +162,7 @@ impl Cards {
                         };
                         encrypted_deck.push(encrypted_card);
                     }
-                    messages.push(Message::DealerShuffleBeta(self.id.clone(), peerId.clone(), encrypted_deck));
+                    messages.push(Message::DealerShuffleBeta(self.id.clone(), peer_id.clone(), encrypted_deck));
                 }
                 _ => continue,
             }
@@ -175,16 +172,16 @@ impl Cards {
     }
 
     pub fn participant_shuffle_beta(&mut self, deck_message: Message) -> Message { //should only take DealerShuffleBetaa
-        let message: Message;
-        match deck_message {
+        
+        let message: Message = match deck_message {
             Message::DealerShuffleBeta(from, to, deck) => {
                 let decrypted_deck: Vec<Vec<u8>> = deck.iter().map(|e| {
                     let dec_card = Cards::decrypt(&self.shuffle_key.1, e);
-                    let card = match dec_card {
+                    
+                    match dec_card {
                         Ok(bits) => bits,
                         Err(_) => panic!("could decrypt"),
-                    };
-                    card
+                    }
                 }).collect();
                 self.enc_cards = decrypted_deck.clone();
 
@@ -197,19 +194,19 @@ impl Cards {
                     };
                     encrypted_deck.push(enc_card);
                 }
-                message = Message::ParticipantShuffleBeta(to, from, encrypted_deck)
+                Message::ParticipantShuffleBeta(to, from, encrypted_deck)
             }
             _ => panic!("wrong messagetype")
-        }
+        };
         message
     }
 
     pub fn dealer_shuffle_gamma(&mut self, deck_message: Message) { //should be ParticipantShuffleBeta
         match deck_message {
-            Message::ParticipantShuffleBeta(from, to, deck) => {
+            Message::ParticipantShuffleBeta(from, _to, deck) => {
                 let mut dec_card_list: Vec<Vec<u8>> = Vec::new();
                 for (i,e) in deck.iter().enumerate() {
-                    let dec_card_option = Cards::decrypt(&self.keys[i].1, &e);
+                    let dec_card_option = Cards::decrypt(&self.keys[i].1, e);
 
                     let dec_card = match dec_card_option {
                         Ok(bits) => bits,
@@ -258,25 +255,19 @@ impl Cards {
 
     //only the dealer should reveal cards
     pub fn reveal_private_card(self, index: usize) -> Vec<Message> {
-        if (self.dealer_set.is_empty()) {
-            let mut one_vec: Vec<Message> = vec![];
-            one_vec.push(Message::RevealPrivateCard(self.id, self.dealer, self.keys[index].1.clone(), index));
-            one_vec
+        if self.dealer_set.is_empty() {
+            vec![Message::RevealPrivateCard(self.id, self.dealer, self.keys[index].1.clone(), index)]
         } else {
-            let mut many_vec: Vec<Message> = vec![];
-            for _ in self.dealer_set.keys() {
-                many_vec.push(
-                    Message::BroadCastPrivateCard(self.id.clone(), self.keys[index].1.clone(), index)
-                );
-            }
-            many_vec
+            self.dealer_set.keys().map(|_e| {
+                Message::BroadCastPrivateCard(self.id.clone(), self.keys[index].1.clone(), index)
+            }).collect()
         }
     }
 
     pub fn card_from_message(self, message: Message) -> Card {
-        let mut key: DecryptionKey;
-        let mut index;
-        let mut confidant: PeerID;
+        let key: DecryptionKey;
+        let index;
+        let confidant: PeerID;
         match message {
             Message::RevealPrivateCard(from, _, rsa_private_key, card_index) => {
                 key = rsa_private_key;
@@ -298,31 +289,31 @@ impl Cards {
 
         dbg!(&confidant);
         let encrypted_card: &Vec<u8> = {
-            if (self.enc_cards.is_empty()) {
+            if self.enc_cards.is_empty() {
                 dbg!(self.dealer_set.keys().collect::<Vec<&String>>());
-                self.dealer_set.get(&confidant).expect("could not get participant cards").get(index).expect(&format!("No encrypted card found with idx {}", index))
+                self.dealer_set.get(&confidant).expect("could not get participant cards").get(index).unwrap_or_else(|| panic!("No encrypted card found with idx {}", index))
             } else {
-                self.enc_cards.get(index).expect(&format!("No encrypted card found with idx {}", index))
+                self.enc_cards.get(index).unwrap_or_else(|| panic!("No encrypted card found with idx {}", index))
             }
         };
-        let mut decrypted_card: Vec<u8> = Cards::decrypt(&key, &encrypted_card).expect("could not decrypt card");
+        let mut decrypted_card: Vec<u8> = Cards::decrypt(&key, encrypted_card).expect("could not decrypt card");
         dbg!(&encrypted_card);
         dbg!(&decrypted_card);
-        Cards::cardDeSerialize(&mut decrypted_card).expect("could not de-serialise card")
+        Cards::card_de_serialize(&mut decrypted_card).expect("could not de-serialise card")
     }       
 
-    pub fn cardSerialize(card: &Card) -> Result<Vec<u8>, Box<ErrorKind>> {
+    pub fn card_serialize(card: &Card) -> Result<Vec<u8>, Box<ErrorKind>> {
         bincode::serialize(&card)
     }
 
-    pub fn cardDeSerialize(ser_card:&mut Vec<u8>) -> Result<Card, Box<ErrorKind>> {
+    pub fn card_de_serialize(ser_card:&mut Vec<u8>) -> Result<Card, Box<ErrorKind>> {
         let missing_zeroes = 12 - ser_card.len();
-        let mut zeroes: Vec<u8> = (0..missing_zeroes).map(|e| 0u8).collect();
+        let mut zeroes: Vec<u8> = (0..missing_zeroes).map(|_e| 0u8).collect();
         zeroes.append(ser_card);
         bincode::deserialize(&zeroes)
     }
 
-    pub fn encrypt(key: &EncryptionKey, msg: &Vec<u8>) -> Result<Vec<u8>> {
+    pub fn encrypt(key: &EncryptionKey, msg: &[u8]) -> Result<Vec<u8>> {
         let int = BigUint::from_bytes_be(msg);
         if int < key.n {
             return Ok(int.modpow(&key.e, &key.n).to_bytes_be());
@@ -330,7 +321,7 @@ impl Cards {
         Err(eyre!("Message too big"))
     }
 
-    pub fn decrypt(key: &DecryptionKey, ciphertext: &Vec<u8>) -> Result<Vec<u8>> {
+    pub fn decrypt(key: &DecryptionKey, ciphertext: &[u8]) -> Result<Vec<u8>> {
         let int = BigUint::from_bytes_be(ciphertext);
         if int < key.n {
             return Ok(int.modpow(&key.d, &key.n).to_bytes_be());
@@ -340,10 +331,10 @@ impl Cards {
 }
 
 
-pub fn keyGen() -> (EncryptionKey, DecryptionKey) {
-    let mut rng = StdRng::seed_from_u64(69);
+pub fn key_gen() -> (EncryptionKey, DecryptionKey) {
 
     // let key_length = 1024;
+    // let mut rng = StdRng::seed_from_u64(69);
     // let p: BigUint = rng.gen_prime_exact(key_length, None);
     // let q: BigUint = rng.gen_prime_exact(key_length, None);
     let qq = "123658460577310586452536566684298542155957203968774044361024829283584468142264643380763629988556871407001460420163110725881637774751573283629986387774351673128785807276295175652860076507292264375130567228728487207676175426733172225169075683477884360814559412555465161842279092778274422773781016773080496319933";
@@ -351,7 +342,6 @@ pub fn keyGen() -> (EncryptionKey, DecryptionKey) {
     let p: BigUint = pp.parse().unwrap();
     let q: BigUint = qq.parse().unwrap();
      
-    let card: Card = Card::Card(Suit::Spades, Rank::Eight);
     let n = p.clone() * q.clone();
     let div = (p-1u8)*(q-1u8);
 

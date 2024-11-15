@@ -1,3 +1,5 @@
+#![allow(dead_code, unused_imports)]
+
 use clap::Parser;
 use color_eyre::eyre::Result;
 use opentelemetry::global;

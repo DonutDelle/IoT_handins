@@ -1,7 +1,7 @@
 #[cfg(test)]
 
 mod tests {
-    use cards::{keyGen, Cards};
+    use cards::{key_gen, Cards};
     use tracing::{debug, error, info, instrument, warn};
 
     use crate::*;
@@ -9,10 +9,10 @@ mod tests {
 
     fn setup() -> (Cards, Vec<Cards>) {
         let mut dealer = Cards::new(3, "dealer".to_string(), "dealer".to_string());
-        let mut peer1 = Cards::new(3, "peer1".to_string(), "dealer".to_string());
-        let mut peer2 = Cards::new(3, "peer2".to_string(), "dealer".to_string());
-        let mut peer3 = Cards::new(3, "peer3".to_string(), "dealer".to_string());
-        let mut peers = vec![peer1];
+        let peer1 = Cards::new(3, "peer1".to_string(), "dealer".to_string());
+        // let peer2 = Cards::new(3, "peer2".to_string(), "dealer".to_string());
+        // let peer3 = Cards::new(3, "peer3".to_string(), "dealer".to_string());
+        let peers = vec![peer1];
 
         let n = peers.len();
 
@@ -49,7 +49,7 @@ mod tests {
         let request_private_card: Message = peers[0].clone().request_private_card(43, "dealer".to_string());
 
         let respond_private_card = match request_private_card {
-            Message::RequestPrivateCard(from, to, index) => dealer.clone().return_private_card(index, from),
+            Message::RequestPrivateCard(from, _to, index) => dealer.clone().return_private_card(index, from),
             _ => panic!("wrong message")
         };
             
@@ -59,7 +59,7 @@ mod tests {
         let request_private_card: Message = dealer.clone().request_private_card(43, "peer1".to_string());
 
         let respond_private_card = match request_private_card {
-            Message::RequestPrivateCard(from, to, index) => peers[0].clone().return_private_card(index, from),
+            Message::RequestPrivateCard(from, _to, index) => peers[0].clone().return_private_card(index, from),
             _ => panic!("wrong message")
         };
 
@@ -71,19 +71,19 @@ mod tests {
     #[tokio::test]
     async fn rsa_works_with_cards() {
         let card: Card = Card::Card(Suit::Spades, Rank::Eight);
-        let (pk, sk) = keyGen();
-        let (pk2, sk2) = keyGen();
-        let ser_card = Cards::cardSerialize(&card).expect("could not seri card");
+        let (pk, sk) = key_gen();
+        let (pk2, sk2) = key_gen();
+        let ser_card = Cards::card_serialize(&card).expect("could not seri card");
         dbg!(ser_card.clone());
 
         let c = Cards::encrypt(&pk, &ser_card).expect("should encrypt");
         let c2 = Cards::encrypt(&pk2, &c).expect("should encrypt");
-        let mut m1 = Cards::decrypt(&sk, &c2).expect("should decrypt");
+        let m1 = Cards::decrypt(&sk, &c2).expect("should decrypt");
         let mut m2 = Cards::decrypt(&sk2, &m1).expect("should decrypt");
 
         dbg!(m2.clone());
 
-        let new_card = Cards::cardDeSerialize(&mut m2).expect("should give original card");
+        let new_card = Cards::card_de_serialize(&mut m2).expect("should give original card");
 
         assert_eq!(card.clone(), new_card.clone());
     }
@@ -91,8 +91,8 @@ mod tests {
     #[tokio::test]
     async fn rsa_works_with_cards_single() {
         let card: Card = Card::Card(Suit::Spades, Rank::Eight);
-        let (pk, sk) = keyGen();
-        let ser_card = Cards::cardSerialize(&card).expect("could not seri card");
+        let (pk, sk) = key_gen();
+        let ser_card = Cards::card_serialize(&card).expect("could not seri card");
         dbg!(ser_card.clone());
 
         let c2 = Cards::encrypt(&pk, &ser_card).expect("should encrypt");
@@ -100,7 +100,7 @@ mod tests {
 
         dbg!(m1.clone());
 
-        let new_card = Cards::cardDeSerialize(&mut m1).expect("should give original card");
+        let new_card = Cards::card_de_serialize(&mut m1).expect("should give original card");
 
         assert_eq!(card.clone(), new_card.clone());
     }
@@ -108,8 +108,8 @@ mod tests {
     #[tokio::test]
     async fn double_enc_works() {
         let m = vec![123];
-        let (pk, sk) = keyGen();
-        let (pk2, sk2) = keyGen();
+        let (pk, sk) = key_gen();
+        let (pk2, sk2) = key_gen();
 
         let c = Cards::encrypt(&pk, &m).expect("should encrypt");
         let c2 = Cards::encrypt(&pk2, &c).expect("should encrypt");
@@ -124,8 +124,8 @@ mod tests {
     #[tokio::test]
     async fn reverse_dec_works() {
         let m = vec![123];
-        let (pk, sk) = keyGen();
-        let (pk2, sk2) = keyGen();
+        let (pk, sk) = key_gen();
+        let (pk2, sk2) = key_gen();
 
         let c = Cards::encrypt(&pk, &m).expect("should encrypt");
         let c2 = Cards::encrypt(&pk2, &c).expect("should encrypt");
@@ -140,11 +140,10 @@ mod tests {
     #[tokio::test]
     async fn rsa_works_mini() {
         let m = vec![2];
-        let (pk, sk) = keyGen();
-        let (pk2, sk2) = keyGen();
+        let (pk, sk) = key_gen();
 
         let c = Cards::encrypt(&pk, &m).expect("should encrypt");
-        let mut m1 = Cards::decrypt(&sk, &c).expect("should decrypt");
+        let m1 = Cards::decrypt(&sk, &c).expect("should decrypt");
 
         assert_eq!(m, m1);
         assert_ne!(m, c);
