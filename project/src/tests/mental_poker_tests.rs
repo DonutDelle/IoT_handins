@@ -12,7 +12,7 @@ mod tests {
         let mut peer1 = Cards::new(3, "peer1".to_string(), "dealer".to_string());
         let mut peer2 = Cards::new(3, "peer2".to_string(), "dealer".to_string());
         let mut peer3 = Cards::new(3, "peer3".to_string(), "dealer".to_string());
-        let mut peers = vec![peer1, peer2, peer3];
+        let mut peers = vec![peer1];
 
         let n = peers.len();
 
@@ -45,15 +45,27 @@ mod tests {
     async fn test_get_private() {
         let (dealer, peers) = setup();
 
-        let request_private_card: Message = peers[1].clone().request_private_card(43, "dealer".to_string());
+        //get card from dealer
+        let request_private_card: Message = peers[0].clone().request_private_card(43, "dealer".to_string());
 
         let respond_private_card = match request_private_card {
-            Message::RequestPrivateCard(from, to, index) => dealer.return_private_card(index, from),
+            Message::RequestPrivateCard(from, to, index) => dealer.clone().return_private_card(index, from),
             _ => panic!("wrong message")
         };
             
-        dbg!(respond_private_card.clone());
-        let card: Card = peers[1].clone().card_from_message(respond_private_card);
+        let card_peer: Card = peers[0].clone().card_from_message(respond_private_card);
+
+        //dealer get card from peer
+        let request_private_card: Message = dealer.clone().request_private_card(43, "peer1".to_string());
+
+        let respond_private_card = match request_private_card {
+            Message::RequestPrivateCard(from, to, index) => peers[0].clone().return_private_card(index, from),
+            _ => panic!("wrong message")
+        };
+
+        let card_dealer: Card = dealer.clone().card_from_message(respond_private_card);
+
+        assert_eq!(card_peer, card_dealer);
     }
 
     #[tokio::test]
@@ -61,13 +73,13 @@ mod tests {
         let card: Card = Card::Card(Suit::Spades, Rank::Eight);
         let (pk, sk) = keyGen();
         let (pk2, sk2) = keyGen();
-        let ser_card = Cards::cardSerialize(card.clone()).expect("could not seri card");
+        let ser_card = Cards::cardSerialize(&card).expect("could not seri card");
         dbg!(ser_card.clone());
 
-        let c = Cards::encrypt(&pk, ser_card.clone()).expect("should encrypt");
-        let c2 = Cards::encrypt(&pk2, c.clone()).expect("should encrypt");
-        let mut m1 = Cards::decrypt(&sk, c2.clone()).expect("should decrypt");
-        let mut m2 = Cards::decrypt(&sk2, m1.clone()).expect("should decrypt");
+        let c = Cards::encrypt(&pk, &ser_card).expect("should encrypt");
+        let c2 = Cards::encrypt(&pk2, &c).expect("should encrypt");
+        let mut m1 = Cards::decrypt(&sk, &c2).expect("should decrypt");
+        let mut m2 = Cards::decrypt(&sk2, &m1).expect("should decrypt");
 
         dbg!(m2.clone());
 
@@ -80,11 +92,11 @@ mod tests {
     async fn rsa_works_with_cards_single() {
         let card: Card = Card::Card(Suit::Spades, Rank::Eight);
         let (pk, sk) = keyGen();
-        let ser_card = Cards::cardSerialize(card.clone()).expect("could not seri card");
+        let ser_card = Cards::cardSerialize(&card).expect("could not seri card");
         dbg!(ser_card.clone());
 
-        let c2 = Cards::encrypt(&pk, ser_card.clone()).expect("should encrypt");
-        let mut m1 = Cards::decrypt(&sk, c2.clone()).expect("should decrypt");
+        let c2 = Cards::encrypt(&pk, &ser_card).expect("should encrypt");
+        let mut m1 = Cards::decrypt(&sk, &c2).expect("should decrypt");
 
         dbg!(m1.clone());
 
@@ -99,10 +111,10 @@ mod tests {
         let (pk, sk) = keyGen();
         let (pk2, sk2) = keyGen();
 
-        let c = Cards::encrypt(&pk, m.clone()).expect("should encrypt");
-        let c2 = Cards::encrypt(&pk2, c.clone()).expect("should encrypt");
-        let m1 = Cards::decrypt(&sk2, c2.clone()).expect("should decrypt");
-        let m2 = Cards::decrypt(&sk, m1.clone()).expect("should decrypt");
+        let c = Cards::encrypt(&pk, &m).expect("should encrypt");
+        let c2 = Cards::encrypt(&pk2, &c).expect("should encrypt");
+        let m1 = Cards::decrypt(&sk2, &c2).expect("should decrypt");
+        let m2 = Cards::decrypt(&sk, &m1).expect("should decrypt");
         
 
         assert_eq!(m, m2);
@@ -115,10 +127,10 @@ mod tests {
         let (pk, sk) = keyGen();
         let (pk2, sk2) = keyGen();
 
-        let c = Cards::encrypt(&pk, m.clone()).expect("should encrypt");
-        let c2 = Cards::encrypt(&pk2, c.clone()).expect("should encrypt");
-        let m1 = Cards::decrypt(&sk, c2.clone()).expect("should decrypt");
-        let m2 = Cards::decrypt(&sk2, m1.clone()).expect("should decrypt");
+        let c = Cards::encrypt(&pk, &m).expect("should encrypt");
+        let c2 = Cards::encrypt(&pk2, &c).expect("should encrypt");
+        let m1 = Cards::decrypt(&sk, &c2).expect("should decrypt");
+        let m2 = Cards::decrypt(&sk2, &m1).expect("should decrypt");
         
 
         assert_eq!(m, m2);
@@ -131,8 +143,8 @@ mod tests {
         let (pk, sk) = keyGen();
         let (pk2, sk2) = keyGen();
 
-        let c = Cards::encrypt(&pk, m.clone()).expect("should encrypt");
-        let mut m1 = Cards::decrypt(&sk, c.clone()).expect("should decrypt");
+        let c = Cards::encrypt(&pk, &m).expect("should encrypt");
+        let mut m1 = Cards::decrypt(&sk, &c).expect("should decrypt");
 
         assert_eq!(m, m1);
         assert_ne!(m, c);
