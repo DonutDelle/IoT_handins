@@ -51,8 +51,8 @@ impl Game {
         self.cardPile.clear();
         self.last_move = None;
         self.last_played_cards = None;
-        self.last_player = starting_player;
-        self.turn = 0;
+        self.last_player = starting_player.clone();
+        self.turn = self.players.iter().position(|p| *p == starting_player).expect("Starting player is not in player list");
         self.direction = if let Some(d) = direction {
             d
         } else {
@@ -98,6 +98,7 @@ impl Game {
             Move::Pass(_) => {
                 self.passes_in_a_row += 1;
                 self.turn += 1;
+                self.current_player = self.players[self.turn % self.players.len()].clone();
                 if self.passes_in_a_row >= self.players.len()-1 {
                     self.setup_for_new_game(self.last_player.clone(), None);
                 }
