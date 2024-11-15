@@ -1,7 +1,7 @@
-use rsa::RsaPrivateKey;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::collections::HashMap;
+use crate::cards::{DecryptionKey, EncryptionKey};
 
 use crate::game_elements::*;
 
@@ -21,9 +21,9 @@ pub enum Message {
     DealerShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), //(from, to, enc_dealer_cardkeys(enc_user(card))),
     ParticipantShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), // (from, to, enc_user_cardkeys(enc_dealer_cardkeys(card)))
     RequestPrivateCard(PeerID, PeerID, usize), // (from, to, card)
-    RespondPrivateCard(PeerID, PeerID, Vec<u8>, usize), // (from, to, enc_card, index)
-    RevealPrivateCard(PeerID, PeerID, RsaPrivateKey, usize), // (from, To, private key, index)
-    BroadCastPrivateCard(PeerID, RsaPrivateKey, usize) //(from, private key, index)
+    RespondPrivateCard(PeerID, PeerID, DecryptionKey, usize), // (from, to, enc_card, index)
+    RevealPrivateCard(PeerID, PeerID, DecryptionKey, usize), // (from, To, private key, index)
+    BroadCastPrivateCard(PeerID, DecryptionKey, usize) //(from, private key, index)
 }
 
 
