@@ -13,9 +13,9 @@ use crate::network::SocketHandler;
 
 #[derive(Debug)]
 pub struct Peer {
-    pub peer_set: Mutex<HashSet<String>>,
-    pub id: String,
-    socket_handler: Mutex<SocketHandler>,
+    pub peer_set: Mutex<HashSet<PeerID>>,
+    pub id: PeerID,
+    pub socket_handler: Mutex<SocketHandler>,
     rx: Mutex<Receiver<ChannelMsg>>,
     pub listen_addr: Mutex<SocketAddr>,
 }
@@ -44,12 +44,12 @@ impl Peer {
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn get_socket_map_keys(&self) -> Vec<SocketAddr> {
-        self.socket_handler.lock().await.socket_map.lock().await.keys().cloned().collect()
+    pub async fn get_socket_map_keys(&self) -> Vec<PeerID> {
+        self.socket_handler.lock().await.socket_tx_map.lock().await.keys().cloned().collect()
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn get_id_map(&self) -> HashMap<String, SocketAddr> {
+    pub async fn get_id_map(&self) -> HashMap<PeerID, SocketAddr> {
         self.socket_handler.lock().await.id_map.lock().await.clone()
     }
 
@@ -77,17 +77,15 @@ impl Peer {
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn connect(&self, ip: &str, port: u16) -> Result<()> {
         let addr = SocketAddr::new(ip.parse()?, port);
-
         let mut sh = self.socket_handler.lock().await;
-        sh.connect(&addr).await?;
-        let msg = Message::Connect(self.id.clone(), self.get_listen_addr().await);
-        sh.send(msg, &addr).await?;
+        let pid = sh.connect(&addr, &self.get_listen_addr().await).await?;
+        self.peer_set.lock().await.insert(pid);
         Ok(())
     }
 
     
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn send(&self, msg: Message, dst: &SocketAddr) -> Result<()> {
+    pub async fn send(&self, msg: Message, dst: &PeerID) -> Result<()> {
         self.socket_handler.lock().await.send(msg, dst).await
     }
     
@@ -95,8 +93,7 @@ impl Peer {
     pub async fn broadcast(&self, msg: Message) -> Result<()> {
         let ps = self.peer_set.lock().await.clone();
         for id in ps.iter() {
-            let addr = self.socket_handler.lock().await.get_peer_addr(id).await.expect("Could not find peer addr");
-            self.send(msg.clone(), &addr).await?;
+            self.send(msg.clone(), id).await?;
         }
         Ok(())
     }
@@ -104,59 +101,57 @@ impl Peer {
     #[instrument(skip_all, fields(id = %self.id))]
     async fn handle_channel(self: Arc<Self>) -> Result<()> {
         let mut rx = self.rx.lock().await;
-        while let Some((msg, peer_addr)) = rx.recv().await {
+        while let Some((msg, id)) = rx.recv().await {
             let clone = self.clone();
             tokio::spawn( async move {
-                clone.handle_message(msg, &peer_addr).await
+                clone.handle_message(msg, &id).await
             });
         }
         Ok(())
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    async fn handle_message(self: Arc<Self>, msg: Message, sender: &SocketAddr) -> Result<()> {
+    async fn handle_message(self: Arc<Self>, msg: Message, sender: &PeerID) -> Result<()> {
         info!("Handling message: {:?}", msg);
         match msg {
-            Message::Connect(id, listen_addr) => {
-                if let Err(e) = self.socket_handler.lock().await.add_peer(id.clone(), listen_addr, *sender).await {
-                    error!("Failed to add peer: {} at addr {}: {}", id, sender, e);
-                } else {
-                    self.peer_set.lock().await.insert(id);
-                }
-                self.send(Message::ConnectResponse(self.id.clone(), self.get_listen_addr().await), &listen_addr).await?;
-            }
-            Message::GetPeerList(sender_id) => {
+            Message::GetPeerList(_sender_id) => {
                 let mut sh = self.socket_handler.lock().await;
-                let receiver = sh.get_peer_addr(&sender_id).await.expect("Could not find sender addr");
                 let pm = sh.get_peer_map().await;
-                info!("Here is my list of peers you can get: {:?}", pm);
+                info!("Responding with list of peers: {:?}", pm);
                 sh.send(
                     Message::PeerListResponse(pm),
-                    &receiver,
+                    sender,
                 ).await?;
             }
             Message::PeerListResponse(peers) => {
                 let own_addr = self.get_listen_addr().await;
                 for (id, listen_addr) in peers.iter() {
-                    let mut ps = self.peer_set.lock().await;
-                    if ps.contains(id) || *listen_addr == own_addr {
+                    let ps = self.peer_set.lock().await;
+                    let already_connected = ps.contains(id);
+                    drop(ps);
+                    if already_connected || *listen_addr == own_addr {
                         continue;
                     } else {
-                        ps.insert(id.clone());
-                        self.socket_handler.lock().await.connect(listen_addr).await?;
-                        self.send(Message::Connect(self.id.clone(), own_addr), listen_addr).await?
+                        let ip = listen_addr.ip().to_string();
+                        let port = listen_addr.port();
+                        self.connect(&ip, port).await?;
                     }
                 }
                 debug!("New peer list: {:?}", self.peer_set.lock().await);
             }
-            Message::ConnectResponse(id, listen_addr) => {
-                self.socket_handler.lock().await.add_to_id_map(id.clone(), listen_addr).await?;
-                self.peer_set.lock().await.insert(id);
-            }
             Message::GameMove(id, m) => {
                 debug!("I received move: {:?} from {:?}", m, id);
             }
-            _ => {todo!()}
+            // Connect and ConnectReponse are handled in the socket handler. We just need the id from Connect to add to the peer set.
+            Message::Connect(id, _) => {
+                self.peer_set.lock().await.insert(id); 
+            }
+            Message::ConnectResponse(_, _) => {
+                error!("Received ConnectResponse message. This should not happen!");
+            }
+            _ => {
+                error!("Unknown message type: {:?}", msg);
+            }
         }
         Ok(())
     }
