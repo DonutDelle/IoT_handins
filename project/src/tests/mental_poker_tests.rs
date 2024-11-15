@@ -64,10 +64,10 @@ mod tests {
         let ser_card = Cards::cardSerialize(card.clone()).expect("could not seri card");
         dbg!(ser_card.clone());
 
-        let c = Cards::encrypt(pk, ser_card.clone()).expect("should encrypt");
-        let c2 = Cards::encrypt(pk2, c.clone()).expect("should encrypt");
-        let mut m1 = Cards::decrypt(sk, c2.clone()).expect("should decrypt");
-        let mut m2 = Cards::decrypt(sk2, m1.clone()).expect("should decrypt");
+        let c = Cards::encrypt(&pk, ser_card.clone()).expect("should encrypt");
+        let c2 = Cards::encrypt(&pk2, c.clone()).expect("should encrypt");
+        let mut m1 = Cards::decrypt(&sk, c2.clone()).expect("should decrypt");
+        let mut m2 = Cards::decrypt(&sk2, m1.clone()).expect("should decrypt");
 
         dbg!(m2.clone());
 
@@ -77,18 +77,51 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rsa_works() {
-        let m = vec![123,241,231,142];
+    async fn rsa_works_with_cards_single() {
+        let card: Card = Card::Card(Suit::Spades, Rank::Eight);
+        let (pk, sk) = keyGen();
+        let ser_card = Cards::cardSerialize(card.clone()).expect("could not seri card");
+        dbg!(ser_card.clone());
+
+        let c2 = Cards::encrypt(&pk, ser_card.clone()).expect("should encrypt");
+        let mut m1 = Cards::decrypt(&sk, c2.clone()).expect("should decrypt");
+
+        dbg!(m1.clone());
+
+        let new_card = Cards::cardDeSerialize(&mut m1).expect("should give original card");
+
+        assert_eq!(card.clone(), new_card.clone());
+    }
+
+    #[tokio::test]
+    async fn double_enc_works() {
+        let m = vec![123];
         let (pk, sk) = keyGen();
         let (pk2, sk2) = keyGen();
 
-        let c = Cards::encrypt(pk, m.clone()).expect("should encrypt");
-        let c2 = Cards::encrypt(pk2, c.clone()).expect("should encrypt");
-        let m2 = Cards::decrypt(sk, c2.clone()).expect("should decrypt");
-        let m1 = Cards::decrypt(sk2, m2.clone()).expect("should decrypt");
+        let c = Cards::encrypt(&pk, m.clone()).expect("should encrypt");
+        let c2 = Cards::encrypt(&pk2, c.clone()).expect("should encrypt");
+        let m1 = Cards::decrypt(&sk2, c2.clone()).expect("should decrypt");
+        let m2 = Cards::decrypt(&sk, m1.clone()).expect("should decrypt");
         
 
-        assert_eq!(m, m1);
+        assert_eq!(m, m2);
+        assert_ne!(m, c);
+    }
+
+    #[tokio::test]
+    async fn reverse_dec_works() {
+        let m = vec![123];
+        let (pk, sk) = keyGen();
+        let (pk2, sk2) = keyGen();
+
+        let c = Cards::encrypt(&pk, m.clone()).expect("should encrypt");
+        let c2 = Cards::encrypt(&pk2, c.clone()).expect("should encrypt");
+        let m1 = Cards::decrypt(&sk, c2.clone()).expect("should decrypt");
+        let m2 = Cards::decrypt(&sk2, m1.clone()).expect("should decrypt");
+        
+
+        assert_eq!(m, m2);
         assert_ne!(m, c);
     }
 
@@ -98,8 +131,8 @@ mod tests {
         let (pk, sk) = keyGen();
         let (pk2, sk2) = keyGen();
 
-        let c = Cards::encrypt(pk, m.clone()).expect("should encrypt");
-        let mut m1 = Cards::decrypt(sk, c.clone()).expect("should decrypt");
+        let c = Cards::encrypt(&pk, m.clone()).expect("should encrypt");
+        let mut m1 = Cards::decrypt(&sk, c.clone()).expect("should decrypt");
 
         assert_eq!(m, m1);
         assert_ne!(m, c);

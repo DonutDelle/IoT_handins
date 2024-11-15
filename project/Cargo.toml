@@ -23,3 +23,6 @@ tracing-opentelemetry = "0.17.2"
 opentelemetry-jaeger = "0.16.0"
 clap = { version = "4.5.20", features = ["derive"] }
 sha2 = "0.10.8"
+num-bigint ={version = "0.4.6", features = ["rand","serde"]}
+num-prime = { version = "0.4.4", features = ["big-int"] }
+num-integer = "0.1.46"
