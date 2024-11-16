@@ -58,7 +58,11 @@ impl SocketHandler {
     }
 
     #[instrument(skip_all)]
-    pub async fn connect(&mut self, target_listen_addr: &SocketAddr, own_listen_addr: &SocketAddr) -> Result<PeerID> {
+    pub async fn connect(
+        &mut self,
+        target_listen_addr: &SocketAddr,
+        own_listen_addr: &SocketAddr,
+    ) -> Result<PeerID> {
         let mut tries = 0;
         let stream = loop {
             match TcpStream::connect(&target_listen_addr).await {
@@ -125,7 +129,6 @@ impl SocketHandler {
         tx.send(message)?;
         Ok(())
     }
-
 
     #[instrument(skip_all, fields(id = %self.owner_id))]
     pub async fn listen(&mut self, dst: &SocketAddr) -> Result<SocketAddr> {
@@ -250,4 +253,3 @@ impl SocketHandler {
         bincode::deserialize(&buf).map_err(|e| eyre!(e))
     }
 }
-
