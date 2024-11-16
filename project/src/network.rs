@@ -200,7 +200,7 @@ impl SocketHandler {
 
             socket_tx_map.lock().await.insert(id.clone(), socket_tx);
             id_map.lock().await.insert(id.clone(), listen_addr);
-            debug!("Updated id_map: {:#?}", id_map.lock().await);
+            debug!("Updated id_map: {:?}", id_map.lock().await);
 
             let oid = owner_id.clone();
             let pid = id.clone();
