@@ -87,26 +87,13 @@ impl SocketHandler {
         socket_tx.send(msg)?;
 
         let id = 'block: {
-            let mut len_buf = vec![0u8; 8];
-            let _ = rd_half.read_exact(&mut len_buf).await;
-            let len: usize = bincode::deserialize(&len_buf).unwrap();
-
-            let mut buf = vec![0u8; len];
-
-            if let Ok(0) = rd_half.read_exact(&mut buf).await {
-                return Err(eyre!("Did not receive ConnectRespnose message from peer!"));
-            }
-
-            match bincode::deserialize(&buf) {
+            match Self::fetch_rd_half_msg(&mut rd_half).await {
                 Ok(Message::ConnectResponse(id, _listen_addr)) => break 'block id,
                 Ok(msg) => {
                     panic!("Unexpected message: {:?}", msg);
                 }
                 Err(e) => {
-                    panic!(
-                        "Failed to parse message. Reason: {}, message: {:#?}",
-                        e, buf
-                    );
+                    panic!("Failed to parse message. Reason: {}", e);
                 }
             };
         };
@@ -139,6 +126,7 @@ impl SocketHandler {
         Ok(())
     }
 
+
     #[instrument(skip_all, fields(id = %self.owner_id))]
     pub async fn listen(&mut self, dst: &SocketAddr) -> Result<SocketAddr> {
         let listener: TcpListener = TcpListener::bind(dst).await?;
@@ -169,17 +157,7 @@ impl SocketHandler {
             let (socket_tx, socket_rx) = mpsc::unbounded_channel();
 
             let (id, listen_addr) = 'block: {
-                let mut len_buf = vec![0u8; 8];
-                let _ = rd_half.read_exact(&mut len_buf).await;
-                let len: usize = bincode::deserialize(&len_buf).unwrap();
-
-                let mut buf = vec![0u8; len];
-
-                if let Ok(0) = rd_half.read_exact(&mut buf).await {
-                    return Err(eyre!("Did not receive connect message from peer!"));
-                }
-
-                match bincode::deserialize(&buf) {
+                match Self::fetch_rd_half_msg(&mut rd_half).await {
                     Ok(Message::Connect(id, listen_addr)) => {
                         debug!("Received Connect message from: {}", id);
                         break 'block (id, listen_addr);
@@ -188,10 +166,7 @@ impl SocketHandler {
                         panic!("Unexpected message: {:?}", msg);
                     }
                     Err(e) => {
-                        panic!(
-                            "Failed to parse message. Reason: {}, message: {:#?}",
-                            e, buf
-                        );
+                        panic!("Failed to parse message. Reason: {}", e);
                     }
                 };
             };
@@ -250,30 +225,29 @@ impl SocketHandler {
         owner_id: PeerID,
     ) -> Result<()> {
         loop {
-            let mut len_buf = vec![0u8; 8];
-            let _ = rd_half.read_exact(&mut len_buf).await;
-            let len: usize = bincode::deserialize(&len_buf).unwrap();
-
-            let mut buf = vec![0u8; len];
-
-            if let Ok(0) = rd_half.read_exact(&mut buf).await {
-                return Err(eyre!("Could not read from socket"));
-            }
-
-            match bincode::deserialize(&buf) {
+            match Self::fetch_rd_half_msg(&mut rd_half).await {
                 Ok(msg) => {
                     let ch_msg = (msg, peer_id.clone());
                     tx.send(ch_msg).await?;
                 }
                 Err(e) => {
-                    panic!(
-                        "Failed to parse message. Reason: {}, message: {:#?}",
-                        e, buf
-                    );
+                    panic!("Failed to parse message. Reason: {}", e);
                 }
             };
         }
     }
 
-    
+    async fn fetch_rd_half_msg(rd_half: &mut OwnedReadHalf) -> Result<Message> {
+        let mut len_buf = vec![0u8; 8];
+        let _ = rd_half.read_exact(&mut len_buf).await;
+        let len: usize = bincode::deserialize(&len_buf).unwrap();
+        let mut buf = vec![0u8; len];
+
+        if let Ok(0) = rd_half.read_exact(&mut buf).await {
+            return Err(eyre!("Did not receive message from peer!"));
+        }
+
+        bincode::deserialize(&buf).map_err(|e| eyre!(e))
+    }
 }
+
