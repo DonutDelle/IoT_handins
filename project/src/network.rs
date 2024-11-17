@@ -34,7 +34,9 @@ impl SocketHandler {
 
     #[instrument(skip_all)]
     pub async fn add_to_id_map(&mut self, id: PeerID, listen_addr: &SocketAddr) -> Result<()> {
-        self.id_map.lock().await.insert(id, *listen_addr);
+        if self.id_map.lock().await.insert(id.clone(), *listen_addr).is_some() {
+            warn!("Overwriting existing id_map entry for {}", id);
+        };
         debug!("Updated id_map: {:?}", self.id_map.lock().await);
         Ok(())
     }
@@ -97,14 +99,16 @@ impl SocketHandler {
                     panic!("Unexpected message: {:?}", msg);
                 }
                 Err(e) => {
-                    panic!("Failed to parse message. Reason: {}", e);
+                    return Err(eyre!("Failed to parse message. Reason: {}", e));
                 }
             };
         };
 
         self.add_to_id_map(id.clone(), target_listen_addr).await?;
         let mut lock = self.socket_tx_map.lock().await;
-        lock.insert(id.clone(), socket_tx);
+        if lock.insert(id.clone(), socket_tx).is_some() {
+            warn!("Overwriting existing socket_tx for {}", id);
+        };
 
         let peer_channel = self.peer_tx.clone();
         let listen_addr = *target_listen_addr;
@@ -176,7 +180,9 @@ impl SocketHandler {
             let msg = Message::ConnectResponse(owner_id.clone(), addr);
             socket_tx.send(msg)?;
 
-            socket_tx_map.lock().await.insert(id.clone(), socket_tx);
+            if socket_tx_map.lock().await.insert(id.clone(), socket_tx).is_some() {
+                warn!("Overwriting existing socket_tx for {}", id);
+            };
             id_map.lock().await.insert(id.clone(), listen_addr);
             debug!("Updated id_map: {:?}", id_map.lock().await);
 
@@ -214,7 +220,7 @@ impl SocketHandler {
                 wr_half.flush().await?;
                 debug!("Sent {:?} to {}", msg, dst);
             } else {
-                error!("Channel closed for {}", dst);
+                error!("Channel closed for {} while sending msg", dst);
                 return Ok(());
             }
         }
@@ -234,12 +240,13 @@ impl SocketHandler {
                     tx.send(ch_msg).await?;
                 }
                 Err(e) => {
-                    panic!("Failed to parse message. Reason: {}", e);
+                    error!("Failed to parse message. Reason: {}", e);
                 }
             };
         }
     }
 
+    #[instrument(skip_all)]
     async fn fetch_rd_half_msg(rd_half: &mut OwnedReadHalf) -> Result<Message> {
         let mut len_buf = vec![0u8; 8];
         let _ = rd_half.read_exact(&mut len_buf).await;
@@ -247,7 +254,7 @@ impl SocketHandler {
         let mut buf = vec![0u8; len];
 
         if let Ok(0) = rd_half.read_exact(&mut buf).await {
-            return Err(eyre!("Did not receive message from peer!"));
+            panic!("Read 0 bytes from socket. Presuming closed connection.");
         }
 
         bincode::deserialize(&buf).map_err(|e| eyre!(e))

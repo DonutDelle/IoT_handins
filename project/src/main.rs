@@ -44,8 +44,7 @@ fn setup_tracing(enable_jaeger: bool) {
 
     let c_layer = console_subscriber::spawn();
     let subscriber = tracing_subscriber::fmt::layer()
-        // .with_file(true)
-        // .compact()
+        .with_file(true)
         .with_timer(timer)
         .with_line_number(true)
         .with_target(false)
@@ -73,7 +72,7 @@ fn setup_tracing(enable_jaeger: bool) {
 async fn run() -> Result<()> {
     use test_util::*;
 
-    let peers = create_peers(15);
+    let peers = create_peers(30);
     start_peers(&peers).await;
 
     let p0_addr = peers[0].get_listen_addr().await;
