@@ -10,9 +10,9 @@ mod tests {
     fn setup() -> (Cards, Vec<Cards>) {
         let mut dealer = Cards::new(3, "dealer".to_string(), "dealer".to_string());
         let peer1 = Cards::new(3, "peer1".to_string(), "dealer".to_string());
-        // let peer2 = Cards::new(3, "peer2".to_string(), "dealer".to_string());
+        let peer2 = Cards::new(3, "peer2".to_string(), "dealer".to_string());
         // let peer3 = Cards::new(3, "peer3".to_string(), "dealer".to_string());
-        let peers = vec![peer1];
+        let peers = vec![peer1, peer2];
 
         let n = peers.len();
 
@@ -66,6 +66,33 @@ mod tests {
         let card_dealer: Card = dealer.clone().card_from_message(respond_private_card);
 
         assert_eq!(card_peer, card_dealer);
+    }
+
+    #[tokio::test]
+    async fn test_broadcast_dealer() {
+        let (dealer, peers) = setup();
+
+        let messages = dealer.reveal_private_card(10);
+
+        let card1 = peers[0].clone().card_from_message(messages[0].clone());
+        let card2 = peers[1].clone().card_from_message(messages[1].clone());
+
+        assert_eq!(card1, card2)
+    }
+
+    #[tokio::test]
+    async fn test_broadcast_peer() {
+        let (dealer, peers) = setup();
+
+        let message_peer = peers[0].clone().reveal_private_card(10);
+
+        let card_dealer = dealer.clone().card_from_message(message_peer[0].clone());
+
+        let message_dealer = dealer.clone().reveal_private_card(10);
+
+        let card_peer = peers[1].clone().card_from_message(message_dealer[1].clone());
+
+        assert_eq!(card_dealer, card_peer)
     }
 
     #[tokio::test]
