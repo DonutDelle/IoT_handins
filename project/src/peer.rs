@@ -1,4 +1,5 @@
 use color_eyre::eyre::Result;
+use rand::Rng;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use uuid::Uuid;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::{Receiver, Sender};
 
-use crate::cards::Cards;
+use crate::mental_poker::{self, MentalPoker};
 use crate::messages::*;
 use crate::network::SocketHandler;
 use crate::game::Game;
@@ -21,9 +22,9 @@ pub struct Peer {
     pub socket_handler: Mutex<SocketHandler>,
     rx: Mutex<Receiver<ChannelMsg>>,
     pub listen_addr: Mutex<SocketAddr>,
-    pub mental_poker: Mutex<Option<Cards>>,
-    pub game: Game,
-    game_tx: Mutex<Sender<Move>>,
+
+    pub game_rx: Mutex<Receiver<MentalPokerMessage>>,
+    pub game_tx: Mutex<Sender<MentalPokerMessage>>,
 }
 
 impl Peer {
@@ -31,10 +32,11 @@ impl Peer {
         let (
             tx, 
             rx
-        ) = mpsc::channel(32);  
+        ) = mpsc::channel(32); 
 
-        let (game_tx,
-             game_rx,
+        let (
+            game_tx,
+            game_rx
         ) = mpsc::channel(32);
         
         let id: PeerID = if let Some(n) = name {
@@ -50,9 +52,8 @@ impl Peer {
             socket_handler: Mutex::new(SocketHandler::new(id.clone(), tx)),
             rx: Mutex::new(rx),
             listen_addr: Mutex::new(listen_addr),
-            mental_poker: Mutex::new(None),
-            game: Game::new(vec![], id, game_rx),
-            game_tx: Mutex::new(game_tx),
+            game_rx: Mutex::new(game_rx),
+            game_tx: Mutex::new(game_tx)
         }
     }
 
@@ -101,14 +102,18 @@ impl Peer {
     pub async fn send(&self, msg: Message, dst: &PeerID) -> Result<()> {
         self.socket_handler.lock().await.send(msg, dst).await
     }
+
+    pub async fn send_many(&self, msg: Message, dsts: &Vec<PeerID>) -> Result<()> {
+        for dst in dsts.iter() {
+            self.send(msg.clone(), dst).await?;
+        }
+        Ok(())
+    }
     
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn broadcast(&self, msg: Message) -> Result<()> {
         let ps = self.peer_set.lock().await.clone();
-        for id in ps.iter() {
-            self.send(msg.clone(), id).await?;
-        }
-        Ok(())
+        self.send_many(msg, &ps.into_iter().collect()).await
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
@@ -152,18 +157,21 @@ impl Peer {
                 }
                 debug!("New peer list: {:?}", self.peer_set.lock().await);
             }
-            Message::GameMove(id, m) => {
-                debug!("I received move: {:?} from {:?}", m, id);
-            }
             // Connect and ConnectReponse are handled in the socket handler. We just need the id from Connect to add to the peer set.
             Message::Connect(id, _) => {
                 self.peer_set.lock().await.insert(id); 
             }
             Message::ConnectResponse(_, _) => {
                 error!("Received ConnectResponse message. This should not happen!");
+            },
+            Message::InitializeGame(dealer, participants, jokers) => {
+                let s = self.clone();
+                tokio::spawn(async move {
+                    s.game_handler(dealer, participants, jokers).await;
+                });
             }
-            _ => {
-                error!("Unknown message type: {:?}", msg);
+            Message::MentalPokerMsg(m) => {
+                self.game_tx.lock().await.send(m).await?;
             }
         }
         Ok(())
@@ -171,16 +179,73 @@ impl Peer {
 
     // GAME HANDLING BEYOND THIS POINT
 
-
     #[instrument(skip_all, fields(id = %self.id))]
-    pub fn setup_mental_poker(&mut self ,dealer: PeerID, jokers: usize) {
-        let cards = Cards::new(jokers, self.id.clone(), dealer);
-        self.mental_poker = Mutex::new(Some(cards));
+    pub async fn dealer_shuffle(&self, mp: &MentalPoker, players: &Vec<PeerID>) -> Result<()> {
+        let message = mp.dealer_shuffle_alpha();
+        self.send_many(message, players).await
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn dealer_shuffle(&self) {
-        let message = self.mental_poker.lock().expect("mental poker instance not initialized").dealer_shuffle_alpha(self.peer_set.lock().await.len());
-        self.broadcast(message);
+    pub async fn request_private_card(&self, mp: &MentalPoker, index: usize) -> Result<()> {
+        let peer_set = self.peer_set.lock().await;
+        if !mp.enc_cards.is_empty() {
+            let mut rng = rand::thread_rng();
+            let peer_index = rng.gen_range(0..(peer_set.len()));
+            let peer_id = peer_set.iter().nth(peer_index).expect("could not get id");
+            let message = mp.request_private_card(index, peer_id);
+            self.send(message, peer_id).await
+        } else {
+            let dealer_id = &mp.dealer;
+            let message = mp.request_private_card(index, dealer_id);
+            self.send(message, &dealer_id).await
+        }
+    }
+
+    pub async fn reveal_private_card(&self, mp: &MentalPoker, index: usize, players: &Vec<PeerID>) -> Result<()>  {
+        let message: Message = mp.reveal_private_card(index);
+        if mp.dealer == mp.id {
+            for id in players {
+                if *id == mp.id {continue};
+                self.send(message.clone(), id).await?;
+            }
+            Ok(())
+        } else {
+            self.send(message, &mp.dealer).await?;
+            Ok(())
+        }
+    }
+
+
+    #[instrument(skip_all, fields(id = %self.id))]
+    pub async fn game_handler(self: Arc<Self>, dealer: PeerID, players: Vec<PeerID>, jokers: usize) -> Result<()> {
+        let mut rx = self.game_rx.lock().await;
+        let mut mp = MentalPoker::new(jokers, self.id.clone(), dealer);
+        let mut game = Game::new(players.clone(), self.id.clone());
+
+        self.dealer_shuffle(&mut mp, &players).await;
+
+        loop {
+            let msg = rx.recv().await.expect("Could not receive message");
+            match msg {
+                MentalPokerMessage::DealerShuffleAlpha(ref peer_id, _) => {
+                    let new_message = mp.participant_shuffle_alpha(&msg);
+                    self.send(new_message, peer_id).await?;
+                }
+                MentalPokerMessage::ParticipantShuffleAlpha(ref peer_id, _) => {
+                    let new_message = mp.dealer_shuffle_beta(&msg);
+                    self.send(new_message, peer_id).await?;
+                }
+                MentalPokerMessage::DealerShuffleBeta(ref from, _, _) => {
+                    let new_message = mp.participant_shuffle_beta(&msg);
+                    self.send(new_message, from).await?;
+                }
+                MentalPokerMessage::ParticipantShuffleBeta(ref from, ref to, _) => {
+                    mp.dealer_shuffle_gamma(&msg);
+                }
+                _ => {
+                    error!("Unknown message type: {:?}", msg)
+                }      
+            }
+        }
     }
 }

@@ -16,7 +16,7 @@ mod game_elements;
 mod messages;
 mod network;
 mod peer;
-mod cards;
+mod mental_poker;
 use peer::Peer;
 use messages::Message;
 use game_elements::*;

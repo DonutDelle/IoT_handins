@@ -2,12 +2,12 @@ use color_eyre::eyre::eyre;
 use strum::IntoEnumIterator; 
 use color_eyre::eyre::Result;
 use tokio::sync::Mutex;
-use tokio::sync::mpsc::{Receiver};
+use tokio::sync::mpsc::Receiver;
 
 use crate::game_elements::*;
 use crate::messages::*;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Game {
     pub id: PeerID,
     pub players: Vec<PeerID>,
@@ -22,12 +22,11 @@ pub struct Game {
     pub last_played_cards: Option<Vec<Card>>,
     pub last_player: PeerID,
     pub hand: Vec<Card>,
-    rx: Mutex<Receiver<Move>>,
     // Field for Kristian "cards" card key manager
 }
 
 impl Game {
-    pub fn new(players: Vec<PeerID>, id: PeerID, rx: Receiver<Move>) -> Game{
+    pub fn new(players: Vec<PeerID>, id: PeerID) -> Game{
         Game { 
             id,
             current_player: players[0].clone(),
@@ -41,8 +40,7 @@ impl Game {
             direction: 1,
             last_move: None, 
             last_played_cards: None,
-            hand: Vec::new()
-            rx: Mutex::new(rx)
+            hand: Vec::new(),
         }
     }
 
@@ -61,25 +59,9 @@ impl Game {
         };
     }
 
-    pub fn make_new_deck(&mut self, jokers: usize) {
-        let mut deck: Vec<Card> = vec![];
-        for suit in Suit::iter() {
-            for rank in Rank::iter() {
-                deck.push(Card::Card(suit.clone(), rank));
-            };
-        };
-        for i in 0..jokers {
-            deck.push(Card::Joker(i+1));
-        }
-        self.deck = deck;
-    }
-
-    pub fn shuffle_deck(&mut self) {
-        // Mental poker call
-    }
-
     pub fn deal_hands(&mut self, cards: Vec<usize>) { // Insert player many numbers in player_hand_sizes field
         self.player_hand_sizes = cards;
+        
         // Set hands for players (need Kristian)
     }
 

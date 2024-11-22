@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::collections::HashMap;
-use crate::cards::{DecryptionKey, EncryptionKey};
+use crate::mental_poker::{DecryptionKey, EncryptionKey};
 
 use crate::game_elements::*;
 
@@ -15,6 +15,13 @@ pub enum Message {
     GetPeerList(PeerID), // Sender's ID
     PeerListResponse(HashMap<String,SocketAddr>), // Map of PeerID to LISTENING address
     ConnectResponse(PeerID, SocketAddr), // Sender's ID and the adrees sender is LISTENING on
+    InitializeGame(PeerID, Vec<PeerID>, usize), // Dealer's ID and the list of participants
+    MentalPokerMsg(MentalPokerMessage),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+
+pub enum MentalPokerMessage {
     GameMove(PeerID, Move), // Sender's ID and the move
     DealerShuffleAlpha(PeerID, Vec<Vec<u8>>), //(from, enc_dealer(card))
     ParticipantShuffleAlpha(PeerID, Vec<Vec<u8>>), //(from, enc_user(enc_dealer(card)))
@@ -23,7 +30,7 @@ pub enum Message {
     RequestPrivateCard(PeerID, PeerID, usize), // (from, to, card)
     RespondPrivateCard(PeerID, PeerID, DecryptionKey, usize), // (from, to, enc_card, index)
     RevealPrivateCard(PeerID, PeerID, DecryptionKey, usize), // (from, To, private key, index)
-    BroadCastPrivateCard(PeerID, DecryptionKey, usize) //(from, private key, index)
+    BroadCastPrivateCard(PeerID, DecryptionKey, usize), //(from, private key, index)
+    StartGame(PeerID), // Sender's/dealer's ID
 }
-
 

@@ -35,14 +35,14 @@ This explain the mental poker flow (pre-requisite is that the peers is already i
 
 
 #[derive(Clone, Debug)]
-pub struct Cards {
+pub struct MentalPoker {
     pub keys: Vec<(EncryptionKey, DecryptionKey)>,
     pub shuffle_key: (EncryptionKey, DecryptionKey),
     pub id: PeerID,
     card_list: Vec<Card>,
-    enc_cards: Vec<Vec<u8>>,
+    pub enc_cards: Vec<Vec<u8>>,
     dealer_set: HashMap<PeerID, Vec<Vec<u8>>>,
-    dealer: PeerID
+    pub dealer: PeerID
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -57,8 +57,8 @@ pub struct DecryptionKey{
 }
 
 
-impl Cards {
-    pub fn new(jokers: usize, id: PeerID, dealer: PeerID) -> Cards {
+impl MentalPoker {
+    pub fn new(jokers: usize, id: PeerID, dealer: PeerID) -> MentalPoker {
         let mut cardkeys: Vec<(EncryptionKey, DecryptionKey)> = Vec::new();
         let mut card_list: Vec<Card> = Vec::new();
         for suit in Suit::iter() {
@@ -75,7 +75,7 @@ impl Cards {
         let vec: Vec<Vec<u8>> = Vec::new();
         let dealer_set: HashMap<PeerID, Vec<Vec<u8>>> = HashMap::new();
 
-        Cards {
+        MentalPoker {
             keys: cardkeys,
             shuffle_key: self::key_gen(),
             id,
@@ -86,18 +86,17 @@ impl Cards {
         }
     }
 
-    pub fn dealer_shuffle_alpha(&self, peers: usize) -> Message { //todo refactor
-        let mut encrypted_decks: Vec<Message> = Vec::new();
+    pub fn dealer_shuffle_alpha(&self) -> Message {
 
         let mut enc_card: Vec<Vec<u8>> = Vec::new();
         for card in self.card_list.iter() {
-            let ser_card_option = Cards::card_serialize(card);
+            let ser_card_option = MentalPoker::card_serialize(card);
 
             let ser_card = match ser_card_option {
                 Ok(bits) => bits,
                 Err(_) => panic!("could not serialize"),
             };
-            let c_option = Cards::encrypt(&self.shuffle_key.0, &ser_card);
+            let c_option = MentalPoker::encrypt(&self.shuffle_key.0, &ser_card);
 
             let c = match c_option {
                 Ok(bits) => bits,
@@ -109,18 +108,18 @@ impl Cards {
             enc_card.push(c.clone());
         }
         enc_card.shuffle(&mut thread_rng());
-        Message::DealerShuffleAlpha(self.id.clone(), enc_card.clone())
+        Message::MentalPokerMsg(MentalPokerMessage::DealerShuffleAlpha(self.id.clone(), enc_card.clone())) 
     }
 
-    pub fn participant_shuffle_alpha(&self, message: Message) -> Message { //todo  peers need to shuffle the same way
+    pub fn participant_shuffle_alpha(&self, message: &MentalPokerMessage) -> Message { //todo  peers need to shuffle the same way
         let ser_cards = match message {
-            Message::DealerShuffleAlpha(_, vec) => vec,
+            MentalPokerMessage::DealerShuffleAlpha(_, vec) => vec,
             _ => panic!("wrong message")
         };
         let mut enc_card: Vec<Vec<u8>> = Vec::new();
 
         for card_ser in ser_cards.iter() {
-            let card_enc = Cards::encrypt(&self.shuffle_key.0, card_ser);
+            let card_enc = MentalPoker::encrypt(&self.shuffle_key.0, card_ser);
 
             enc_card.push(
                 match card_enc {
@@ -133,24 +132,22 @@ impl Cards {
             //encCard.shuffle(&mut thread_rng());//todo shuffle has to be identical
         }
 
-        Message::ParticipantShuffleAlpha(self.id.clone(), enc_card)
+        Message::MentalPokerMsg(MentalPokerMessage::ParticipantShuffleAlpha(self.id.clone(), enc_card))
     }
 
-    pub fn dealer_shuffle_beta(&self, decks: Vec<Message>) -> Vec<Message> { //Should only take List<ParticipantShuffleAlpha>
-        let mut messages: Vec<Message> = Vec::new();
-        for deck in decks.iter() {
-            match deck {
-                Message::ParticipantShuffleAlpha(peer_id, vec) => {
+    pub fn dealer_shuffle_beta(&self, deck: &MentalPokerMessage) -> Message { //Should only take List<ParticipantShuffleAlpha>
+        let message: Message = match deck {
+                MentalPokerMessage::ParticipantShuffleAlpha(peer_id, vec) => {
                     let mut encrypted_deck: Vec<Vec<u8>> = Vec::new();
                     for (i, card) in vec.iter().enumerate() {
-                        let c_option = Cards::decrypt(&self.shuffle_key.1, card);
+                        let c_option = MentalPoker::decrypt(&self.shuffle_key.1, card);
 
                         let c = match c_option {
                             Ok(bits) => bits,
                             Err(_) => panic!("could not unpack c"),
                         };
 
-                        let encrypted_card_option = Cards::encrypt(&self.keys[i].0, &c);
+                        let encrypted_card_option = MentalPoker::encrypt(&self.keys[i].0, &c);
 
                         let encrypted_card = match encrypted_card_option {
                             Ok(bits) => bits,
@@ -158,21 +155,20 @@ impl Cards {
                         };
                         encrypted_deck.push(encrypted_card);
                     }
-                    messages.push(Message::DealerShuffleBeta(self.id.clone(), peer_id.clone(), encrypted_deck));
+                    Message::MentalPokerMsg(MentalPokerMessage::DealerShuffleBeta(self.id.clone(), peer_id.clone(), encrypted_deck)) 
                 }
-                _ => continue,
-            }
-        }
+                _ => panic!("wrong message"),
+        };
 
-        messages
+        message
     }
 
-    pub fn participant_shuffle_beta(&mut self, deck_message: Message) -> Message { //should only take DealerShuffleBetaa
+    pub fn participant_shuffle_beta(&mut self, deck_message: &MentalPokerMessage) -> Message { //should only take DealerShuffleBetaa
         
         let message: Message = match deck_message {
-            Message::DealerShuffleBeta(from, to, deck) => {
+            MentalPokerMessage::DealerShuffleBeta(from, to, deck) => {
                 let decrypted_deck: Vec<Vec<u8>> = deck.iter().map(|e| {
-                    let dec_card = Cards::decrypt(&self.shuffle_key.1, e);
+                    let dec_card = MentalPoker::decrypt(&self.shuffle_key.1, e);
                     
                     match dec_card {
                         Ok(bits) => bits,
@@ -183,26 +179,26 @@ impl Cards {
 
                 let mut encrypted_deck: Vec<Vec<u8>> = Vec::new();
                 for (i, e) in decrypted_deck.iter().enumerate() {
-                    let enc_card_option = Cards::encrypt(&self.keys[i].0, e);
+                    let enc_card_option = MentalPoker::encrypt(&self.keys[i].0, e);
                     let enc_card = match enc_card_option {
                         Ok(bits) => bits,
                         Err(_) => panic!("could not unpack"),
                     };
                     encrypted_deck.push(enc_card);
                 }
-                Message::ParticipantShuffleBeta(to, from, encrypted_deck)
+                Message::MentalPokerMsg(MentalPokerMessage::ParticipantShuffleBeta(to.clone(), from.clone(), encrypted_deck)) 
             }
             _ => panic!("wrong messagetype")
         };
         message
     }
 
-    pub fn dealer_shuffle_gamma(&mut self, deck_message: Message) { //should be ParticipantShuffleBeta
+    pub fn dealer_shuffle_gamma(&mut self, deck_message: &MentalPokerMessage) { //should be ParticipantShuffleBeta
         match deck_message {
-            Message::ParticipantShuffleBeta(from, _to, deck) => {
+            MentalPokerMessage::ParticipantShuffleBeta(from, _to, deck) => {
                 let mut dec_card_list: Vec<Vec<u8>> = Vec::new();
                 for (i,e) in deck.iter().enumerate() {
-                    let dec_card_option = Cards::decrypt(&self.keys[i].1, e);
+                    let dec_card_option = MentalPoker::decrypt(&self.keys[i].1, e);
 
                     let dec_card = match dec_card_option {
                         Ok(bits) => bits,
@@ -212,9 +208,9 @@ impl Cards {
                     dec_card_list.push(dec_card);
                 }
 
-                self.dealer_set.insert(from, dec_card_list);
+                self.dealer_set.insert(from.clone(), dec_card_list);
             }
-            _ => todo!()
+            _ => panic!("wrong message")
         }
     }
 
@@ -240,42 +236,40 @@ impl Cards {
     */
 
     // if peer is the dealer the confidant could be any other peer, othewise the confidant has to be the dealer
-    pub fn request_private_card(self, index: usize, confidant: PeerID) -> Message {
-        Message::RequestPrivateCard(self.id, confidant, index)
+    pub fn request_private_card(&self, index: usize, confidant: &PeerID) -> Message {
+        Message::MentalPokerMsg(MentalPokerMessage::RequestPrivateCard(self.id.clone(), confidant.clone(), index)) 
     }
 
     //Reponse to Message::RequestPrivateCard
-    pub fn return_private_card(self, index: usize, sender: PeerID) -> Message {
-        Message::RespondPrivateCard(self.id, sender, self.keys[index].1.clone(), index)
+    pub fn return_private_card(&self, index: usize, sender: PeerID) -> Message {
+        Message::MentalPokerMsg(MentalPokerMessage::RespondPrivateCard(self.id.clone(), sender, self.keys[index].1.clone(), index)) 
     }
 
     //only the dealer should reveal cards
-    pub fn reveal_private_card(self, index: usize) -> Vec<Message> {
+    pub fn reveal_private_card(&self, index: usize) -> Message {
         if self.dealer_set.is_empty() {
-            vec![Message::RevealPrivateCard(self.id, self.dealer, self.keys[index].1.clone(), index)]
+            Message::MentalPokerMsg(MentalPokerMessage::RevealPrivateCard(self.id.clone(), self.dealer.clone(), self.keys[index].1.clone(), index))
         } else {
-            self.dealer_set.keys().map(|_e| {
-                Message::BroadCastPrivateCard(self.id.clone(), self.keys[index].1.clone(), index)
-            }).collect()
+            Message::MentalPokerMsg(MentalPokerMessage::BroadCastPrivateCard(self.id.clone(), self.keys[index].1.clone(), index)) 
         }
     }
 
-    pub fn card_from_message(self, message: Message) -> Card {
+    pub fn card_from_message(&self, message: Message) -> Card {
         let key: DecryptionKey;
         let index;
         let confidant: PeerID;
         match message {
-            Message::RevealPrivateCard(from, _, rsa_private_key, card_index) => {
+            Message::MentalPokerMsg(MentalPokerMessage::RevealPrivateCard(from, _, rsa_private_key, card_index)) => {
                 key = rsa_private_key;
                 index = card_index;
                 confidant = from;
             },
-            Message::BroadCastPrivateCard(from, rsa_private_key, card_index) => {
+            Message::MentalPokerMsg(MentalPokerMessage::BroadCastPrivateCard(from, rsa_private_key, card_index)) => {
                 key = rsa_private_key;
                 index = card_index;
                 confidant = from;
             },
-            Message::RespondPrivateCard(from, _, rsa_private_key, card_index) => {
+            Message::MentalPokerMsg(MentalPokerMessage::RespondPrivateCard(from, _, rsa_private_key, card_index)) => {
                 key = rsa_private_key;
                 index = card_index;
                 confidant = from;
@@ -292,10 +286,10 @@ impl Cards {
                 self.enc_cards.get(index).unwrap_or_else(|| panic!("No encrypted card found with idx {}", index))
             }
         };
-        let mut decrypted_card: Vec<u8> = Cards::decrypt(&key, encrypted_card).expect("could not decrypt card");
+        let mut decrypted_card: Vec<u8> = MentalPoker::decrypt(&key, encrypted_card).expect("could not decrypt card");
         dbg!(&encrypted_card);
         dbg!(&decrypted_card);
-        Cards::card_de_serialize(&mut decrypted_card).expect("could not de-serialise card")
+        MentalPoker::card_de_serialize(&mut decrypted_card).expect("could not de-serialise card")
     }       
 
     pub fn card_serialize(card: &Card) -> Result<Vec<u8>, Box<ErrorKind>> {
