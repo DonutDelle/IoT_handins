@@ -41,7 +41,7 @@ pub struct MentalPoker {
     pub id: PeerID,
     card_list: Vec<Card>,
     pub enc_cards: Vec<Vec<u8>>,
-    dealer_set: HashMap<PeerID, Vec<Vec<u8>>>,
+    pub dealer_set: HashMap<PeerID, Vec<Vec<u8>>>,
     pub dealer: PeerID
 }
 

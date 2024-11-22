@@ -242,6 +242,14 @@ impl Peer {
                 MentalPokerMessage::ParticipantShuffleBeta(ref from, ref to, _) => {
                     mp.dealer_shuffle_gamma(&msg);
                 }
+                MentalPokerMessage::RequestPrivateCard(ref from, _, index) => {
+                    let message = mp.return_private_card(index, from.clone());
+                    self.send(message, from).await?;
+                }
+                MentalPokerMessage::RespondPrivateCard(_, _, _, _) => {
+                    let card = mp.card_from_message(Message::MentalPokerMsg(msg));
+                    //do something with card
+                }
                 _ => {
                     error!("Unknown message type: {:?}", msg)
                 }      
