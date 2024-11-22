@@ -6,10 +6,13 @@ use tokio::sync::Mutex;
 use tracing::{error, info, instrument, debug};
 use uuid::Uuid;
 use tokio::sync::mpsc;
-use tokio::sync::mpsc::Receiver;
+use tokio::sync::mpsc::{Receiver, Sender};
 
+use crate::cards::Cards;
 use crate::messages::*;
 use crate::network::SocketHandler;
+use crate::game::Game;
+use crate::game_elements::*;
 
 #[derive(Debug)]
 pub struct Peer {
@@ -18,6 +21,9 @@ pub struct Peer {
     pub socket_handler: Mutex<SocketHandler>,
     rx: Mutex<Receiver<ChannelMsg>>,
     pub listen_addr: Mutex<SocketAddr>,
+    pub mental_poker: Mutex<Option<Cards>>,
+    pub game: Game,
+    game_tx: Mutex<Sender<Move>>,
 }
 
 impl Peer {
@@ -26,6 +32,10 @@ impl Peer {
             tx, 
             rx
         ) = mpsc::channel(32);  
+
+        let (game_tx,
+             game_rx,
+        ) = mpsc::channel(32);
         
         let id: PeerID = if let Some(n) = name {
             n.to_string()
@@ -37,9 +47,12 @@ impl Peer {
         Peer {
             peer_set: Mutex::new(HashSet::new()),
             id: id.clone(),
-            socket_handler: Mutex::new(SocketHandler::new(id, tx)),
+            socket_handler: Mutex::new(SocketHandler::new(id.clone(), tx)),
             rx: Mutex::new(rx),
-            listen_addr: Mutex::new(listen_addr)
+            listen_addr: Mutex::new(listen_addr),
+            mental_poker: Mutex::new(None),
+            game: Game::new(vec![], id, game_rx),
+            game_tx: Mutex::new(game_tx),
         }
     }
 
@@ -154,5 +167,20 @@ impl Peer {
             }
         }
         Ok(())
+    }
+
+    // GAME HANDLING BEYOND THIS POINT
+
+
+    #[instrument(skip_all, fields(id = %self.id))]
+    pub fn setup_mental_poker(&mut self ,dealer: PeerID, jokers: usize) {
+        let cards = Cards::new(jokers, self.id.clone(), dealer);
+        self.mental_poker = Mutex::new(Some(cards));
+    }
+
+    #[instrument(skip_all, fields(id = %self.id))]
+    pub async fn dealer_shuffle(&self) {
+        let message = self.mental_poker.lock().expect("mental poker instance not initialized").dealer_shuffle_alpha(self.peer_set.lock().await.len());
+        self.broadcast(message);
     }
 }

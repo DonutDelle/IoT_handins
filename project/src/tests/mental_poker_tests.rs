@@ -20,7 +20,7 @@ mod tests {
 
         let mut step_1: Vec<Message> = vec![];
         for (i,p) in peers.clone().iter().enumerate() {
-            let step_1_i = p.participant_shuffle_alpha(step_0[i].clone());
+            let step_1_i = p.participant_shuffle_alpha(step_0.clone());
             step_1.push(step_1_i);
         }
 

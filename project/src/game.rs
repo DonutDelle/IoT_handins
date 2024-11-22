@@ -1,10 +1,13 @@
 use color_eyre::eyre::eyre;
 use strum::IntoEnumIterator; 
 use color_eyre::eyre::Result;
+use tokio::sync::Mutex;
+use tokio::sync::mpsc::{Receiver};
 
 use crate::game_elements::*;
 use crate::messages::*;
 
+#[derive(Debug)]
 pub struct Game {
     pub id: PeerID,
     pub players: Vec<PeerID>,
@@ -19,11 +22,12 @@ pub struct Game {
     pub last_played_cards: Option<Vec<Card>>,
     pub last_player: PeerID,
     pub hand: Vec<Card>,
+    rx: Mutex<Receiver<Move>>,
     // Field for Kristian "cards" card key manager
 }
 
 impl Game {
-    pub fn new(players: Vec<PeerID>, id: PeerID) -> Game{
+    pub fn new(players: Vec<PeerID>, id: PeerID, rx: Receiver<Move>) -> Game{
         Game { 
             id,
             current_player: players[0].clone(),
@@ -38,6 +42,7 @@ impl Game {
             last_move: None, 
             last_played_cards: None,
             hand: Vec::new()
+            rx: Mutex::new(rx)
         }
     }
 

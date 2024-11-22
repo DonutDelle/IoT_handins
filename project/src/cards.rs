@@ -34,7 +34,7 @@ This explain the mental poker flow (pre-requisite is that the peers is already i
 */
 
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Cards {
     pub keys: Vec<(EncryptionKey, DecryptionKey)>,
     pub shuffle_key: (EncryptionKey, DecryptionKey),
@@ -58,7 +58,7 @@ pub struct DecryptionKey{
 
 
 impl Cards {
-    pub fn new(jokers: i32, id: PeerID, dealer: PeerID) -> Cards {
+    pub fn new(jokers: usize, id: PeerID, dealer: PeerID) -> Cards {
         let mut cardkeys: Vec<(EncryptionKey, DecryptionKey)> = Vec::new();
         let mut card_list: Vec<Card> = Vec::new();
         for suit in Suit::iter() {
@@ -86,7 +86,7 @@ impl Cards {
         }
     }
 
-    pub fn dealer_shuffle_alpha(&self, peers: usize) -> Vec<Message> { //todo refactor
+    pub fn dealer_shuffle_alpha(&self, peers: usize) -> Message { //todo refactor
         let mut encrypted_decks: Vec<Message> = Vec::new();
 
         let mut enc_card: Vec<Vec<u8>> = Vec::new();
@@ -109,11 +109,7 @@ impl Cards {
             enc_card.push(c.clone());
         }
         enc_card.shuffle(&mut thread_rng());
-        for _ in 0..peers {
-            encrypted_decks.push(Message::DealerShuffleAlpha(self.id.clone(), enc_card.clone()));
-        }
-
-        encrypted_decks
+        Message::DealerShuffleAlpha(self.id.clone(), enc_card.clone())
     }
 
     pub fn participant_shuffle_alpha(&self, message: Message) -> Message { //todo  peers need to shuffle the same way
