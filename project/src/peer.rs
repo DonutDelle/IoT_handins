@@ -179,77 +179,16 @@ impl Peer {
 
     // GAME HANDLING BEYOND THIS POINT
 
-    #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn dealer_shuffle(&self, mp: &MentalPoker, players: &Vec<PeerID>) -> Result<()> {
-        let message = mp.dealer_shuffle_alpha();
-        self.send_many(message, players).await
-    }
-
-    #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn request_private_card(&self, mp: &MentalPoker, index: usize) -> Result<()> {
-        let peer_set = self.peer_set.lock().await;
-        if !mp.enc_cards.is_empty() {
-            let mut rng = rand::thread_rng();
-            let peer_index = rng.gen_range(0..(peer_set.len()));
-            let peer_id = peer_set.iter().nth(peer_index).expect("could not get id");
-            let message = mp.request_private_card(index, peer_id);
-            self.send(message, peer_id).await
-        } else {
-            let dealer_id = &mp.dealer;
-            let message = mp.request_private_card(index, dealer_id);
-            self.send(message, &dealer_id).await
-        }
-    }
-
-    pub async fn reveal_private_card(&self, mp: &MentalPoker, index: usize, players: &Vec<PeerID>) -> Result<()>  {
-        let message: Message = mp.reveal_private_card(index);
-        if mp.dealer == mp.id {
-            for id in players {
-                if *id == mp.id {continue};
-                self.send(message.clone(), id).await?;
-            }
-            Ok(())
-        } else {
-            self.send(message, &mp.dealer).await?;
-            Ok(())
-        }
-    }
-
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn game_handler(self: Arc<Self>, dealer: PeerID, players: Vec<PeerID>, jokers: usize) -> Result<()> {
         let mut rx = self.game_rx.lock().await;
-        let mut mp = MentalPoker::new(jokers, self.id.clone(), dealer);
+        let mut mp = MentalPoker::new(jokers, self.id.clone(), players.clone());
         let mut game = Game::new(players.clone(), self.id.clone());
-
-        self.dealer_shuffle(&mut mp, &players).await;
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
             match msg {
-                MentalPokerMessage::DealerShuffleAlpha(ref peer_id, _) => {
-                    let new_message = mp.participant_shuffle_alpha(&msg);
-                    self.send(new_message, peer_id).await?;
-                }
-                MentalPokerMessage::ParticipantShuffleAlpha(ref peer_id, _) => {
-                    let new_message = mp.dealer_shuffle_beta(&msg);
-                    self.send(new_message, peer_id).await?;
-                }
-                MentalPokerMessage::DealerShuffleBeta(ref from, _, _) => {
-                    let new_message = mp.participant_shuffle_beta(&msg);
-                    self.send(new_message, from).await?;
-                }
-                MentalPokerMessage::ParticipantShuffleBeta(ref from, ref to, _) => {
-                    mp.dealer_shuffle_gamma(&msg);
-                }
-                MentalPokerMessage::RequestPrivateCard(ref from, _, index) => {
-                    let message = mp.return_private_card(index, from.clone());
-                    self.send(message, from).await?;
-                }
-                MentalPokerMessage::RespondPrivateCard(_, _, _, _) => {
-                    let card = mp.card_from_message(Message::MentalPokerMsg(msg));
-                    //do something with card
-                }
                 _ => {
                     error!("Unknown message type: {:?}", msg)
                 }      

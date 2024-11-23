@@ -1,6 +1,9 @@
 #[cfg(test)]
 
 mod tests {
+    use std::collections::HashMap;
+    use std::collections::HashSet;
+
     use mental_poker::{key_gen, MentalPoker};
     use tracing::{debug, error, info, instrument, warn};
 
@@ -15,94 +18,156 @@ mod tests {
         }
     }
 
-    fn setup() -> (MentalPoker, Vec<MentalPoker>) {
-        let mut dealer = MentalPoker::new(3, "dealer".to_string(), "dealer".to_string());
-        let peer1 = MentalPoker::new(3, "peer1".to_string(), "dealer".to_string());
-        let peer2 = MentalPoker::new(3, "peer2".to_string(), "dealer".to_string());
-        // let peer3 = Cards::new(3, "peer3".to_string(), "dealer".to_string());
-        let peers = vec![peer1, peer2];
-
-        let step_0 = unpack(dealer.dealer_shuffle_alpha());
-
-        let mut step_1: Vec<Message> = vec![];
-        for p in peers.clone().iter() {
-            let step_1_i = p.participant_shuffle_alpha(&step_0);
-            step_1.push(step_1_i);
+    fn get_deck_from_message(message: Message) -> Vec<Vec<u8>>{
+        let mut unpacked_deck: Vec<Vec<u8>> = vec![];
+        match message {
+            Message::MentalPokerMsg(m) => {
+                match m {
+                    MentalPokerMessage::Step1Shuffle(deck) => {
+                        unpacked_deck = deck;
+                    }
+                    MentalPokerMessage::Step2Shuffle(deck) => {
+                        unpacked_deck = deck;
+                    }
+                    _ => panic!("uwu")
+                }
+            }
+            _ => panic!("what?")
         }
+        unpacked_deck
+    }
 
-        let mut step_2: Vec<Message> = vec![];
-        for m in step_1 {
-            let step_2_i = dealer.dealer_shuffle_beta(&unpack(m));
-            step_2.push(step_2_i);
+    fn setup() -> (Vec<MentalPoker>) {
+        let mut peer1 = MentalPoker::new(3, "peer1".to_string(), vec!["peer1".to_string(), "peer2".to_string(), "peer3".to_string()]);
+        let mut peer2 = MentalPoker::new(3, "peer2".to_string(), vec!["peer1".to_string(), "peer2".to_string(), "peer3".to_string()]);
+        let mut peer3 = MentalPoker::new(3, "peer3".to_string(), vec!["peer1".to_string(), "peer2".to_string(), "peer3".to_string()]);
+
+        //round 1
+        let message1 = peer1.initial_shuffle();
+        let enc_deck1 = get_deck_from_message(message1);
+        let message2 = peer2.step_1_shuffle(&enc_deck1);
+        let enc_deck2 = get_deck_from_message(message2);
+        let message3 = peer3.step_1_shuffle(&enc_deck2);
+        let enc_deck3 = get_deck_from_message(message3);
+
+        //round 2
+        let message4 = peer1.step_2_shuffle(&enc_deck3);
+        let enc_deck4 = get_deck_from_message(message4);
+        let message5 = peer2.step_2_shuffle(&enc_deck4);
+        let enc_deck5 = get_deck_from_message(message5);
+        peer3.step_2_shuffle(&enc_deck5);
+
+        //deal
+        let messages = peer3.deal_cards();
+        let mut recieve_message: HashMap<PeerID, Vec<Message>> = HashMap::new();
+        for m in messages {
+            match m {
+                Message::MentalPokerMsg(mm) => {
+                    match mm {
+                        MentalPokerMessage::DealCards(id, keys, deck, deals) => {
+                            if id == "peer1".to_string() {
+                                let message6a = peer1.recieve_shuffled_deck(&keys, &deck, &deals);
+                                recieve_message.insert(id, message6a);
+                            } else {
+                                let message6b = peer2.recieve_shuffled_deck(&keys, &deck, &deals);
+                                recieve_message.insert(id, message6b);
+                            }
+                        }  
+                        _ => panic!("YEEEEEEE")
+                    }
+                }
+                _ => panic!("bro")
+            }
         }
-
-        let mut new_peers = vec![];
-        let mut step_3: Vec<Message> = vec![];
-        for (i,mut p) in peers.into_iter().enumerate() {
-            let step_3_i = p.participant_shuffle_beta(&unpack(step_2[i].clone()));
-            new_peers.push(p);
-            step_3.push(step_3_i.clone());
+        for (_, ms) in recieve_message.into_iter() {
+            for m in ms {
+                match m {
+                    Message::MentalPokerMsg(mm) => {
+                        match mm {
+                            MentalPokerMessage::SendRespectiveCardKeys(id,keys) => {
+                                if id == "peer1".to_string() {
+                                    peer1.recieve_keys(&keys);
+                                }
+                                if id == "peer2".to_string() {
+                                    peer2.recieve_keys(&keys);
+                                }
+                                if id == "peer3".to_string() {
+                                    peer3.recieve_keys(&keys);
+                                }
+                            }
+                            _ => panic!("again should not happen")
+                        }
+                    }
+                    _ => panic!("should not happen")
+                }
+            }
         }
-
-        for m in step_3 {
-            dealer.dealer_shuffle_gamma(&unpack(m));
-        }
-
-        (dealer, new_peers)
+        vec![peer1, peer2, peer3]
     }
 
     #[tokio::test]
-    async fn test_get_private() {
-        let (dealer, peers) = setup();
+    async fn hands_are_distributed() {
+        let peers = setup();
+        let mut cards: HashSet<Card> = HashSet::new();
 
-        //get card from dealer
-        let request_private_card: Message = peers[0].clone().request_private_card(43, &"dealer".to_string());
-
-        let respond_private_card = match request_private_card {
-            Message::MentalPokerMsg(MentalPokerMessage::RequestPrivateCard(from, _to, index)) => dealer.clone().return_private_card(index, from),
-            _ => panic!("wrong message")
-        };
-            
-        let card_peer: Card = peers[0].clone().card_from_message(respond_private_card);
-
-        //dealer get card from peer
-        let request_private_card: Message = dealer.clone().request_private_card(43, &"peer1".to_string());
-
-        let respond_private_card = match request_private_card {
-            Message::MentalPokerMsg(MentalPokerMessage::RequestPrivateCard(from, _to, index)) => peers[0].clone().return_private_card(index, from),
-            _ => panic!("wrong message")
-        };
-
-        let card_dealer: Card = dealer.clone().card_from_message(respond_private_card);
-
-        assert_eq!(card_peer, card_dealer);
+        for p in peers.clone() {
+            for card_index in p.own_hand {
+                let ser_card = &p.enc_cards[card_index];
+                let card = MentalPoker::card_de_serialize(&mut ser_card.clone()).expect("could not de-ser");
+                assert!(!cards.contains(&card));
+                cards.insert(card);
+            }
+        }
+        assert!(cards.len() == peers[0].card_list.len());
+        for card in &peers[0].card_list {
+            assert!(cards.contains(&card));
+        }
     }
 
     #[tokio::test]
-    async fn test_broadcast_dealer() {
-        let (dealer, peers) = setup();
+    async fn cards_can_revealed() {
+        let mut peers = setup();
+        let card_index_3 = peers[0].own_hand[3];
+        let card_index_7 = peers[0].own_hand[7];
+        let message1 = peers[0].check_card(vec![card_index_3,card_index_7]);
+        let message2 = peers[2].check_card(vec![card_index_3,card_index_7]);
 
-        let messages = dealer.reveal_private_card(10);
+        match message1 {
+            Message::MentalPokerMsg(m) => {
+                match m {
+                    MentalPokerMessage::RevealCards(ls) => {
+                        for (k,i) in ls {
+                            peers[1].receive_private_card(&k, &i);
+                        }
+                    }
+                    _ => panic!()  
+                }
+            }
+            _ => panic!()
+        }
 
-        let card1 = peers[0].clone().card_from_message(messages.clone());
-        let card2 = peers[1].clone().card_from_message(messages.clone());
+        match message2 {
+            Message::MentalPokerMsg(m) => {
+                match m {
+                    MentalPokerMessage::RevealCards(ls) => {
+                        for (k,i) in ls {
+                            let ser_card = &peers[0].enc_cards[i];
+                            let card2 = MentalPoker::card_de_serialize(&mut ser_card.clone()).expect("could not de-ser");
 
-        assert_eq!(card1, card2)
-    }
+                            dbg!(&card2);
 
-    #[tokio::test]
-    async fn test_broadcast_peer() {
-        let (dealer, peers) = setup();
+                            peers[1].receive_private_card(&k, &i);
+                            let ser_card = &peers[1].enc_cards[i];
+                            let card1 = MentalPoker::card_de_serialize(&mut ser_card.clone()).expect("could not de-ser");
 
-        let message_peer = peers[0].clone().reveal_private_card(10);
-
-        let card_dealer = dealer.clone().card_from_message(message_peer.clone());
-
-        let message_dealer = dealer.clone().reveal_private_card(10);
-
-        let card_peer = peers[1].clone().card_from_message(message_dealer.clone());
-
-        assert_eq!(card_dealer, card_peer)
+                            assert_eq!(card1, card2);
+                        }
+                    }
+                    _ => panic!()  
+                }
+            }
+            _ => panic!()
+        }
     }
 
     #[tokio::test]

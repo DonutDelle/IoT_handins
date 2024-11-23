@@ -23,14 +23,11 @@ pub enum Message {
 
 pub enum MentalPokerMessage {
     GameMove(PeerID, Move), // Sender's ID and the move
-    DealerShuffleAlpha(PeerID, Vec<Vec<u8>>), //(from, enc_dealer(card))
-    ParticipantShuffleAlpha(PeerID, Vec<Vec<u8>>), //(from, enc_user(enc_dealer(card)))
-    DealerShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), //(from, to, enc_dealer_cardkeys(enc_user(card))),
-    ParticipantShuffleBeta(PeerID, PeerID, Vec<Vec<u8>>), // (from, to, enc_user_cardkeys(enc_dealer_cardkeys(card)))
-    RequestPrivateCard(PeerID, PeerID, usize), // (from, to, card)
-    RespondPrivateCard(PeerID, PeerID, DecryptionKey, usize), // (from, to, enc_card, index)
-    RevealPrivateCard(PeerID, PeerID, DecryptionKey, usize), // (from, To, private key, index)
-    BroadCastPrivateCard(PeerID, DecryptionKey, usize), //(from, private key, index)
+    Step1Shuffle(Vec<Vec<u8>>), //(encrypted deck one key)
+    Step2Shuffle(Vec<Vec<u8>>), //(encrypted deck card keys)
+    DealCards(PeerID, Vec<DecryptionKey>, Vec<Vec<u8>>, HashMap<PeerID, Vec<usize>>), //
+    SendRespectiveCardKeys(PeerID,Vec<DecryptionKey>), //(to, keys peer needs for it's starting hand)
+    RevealCards(Vec<(DecryptionKey,usize)>), //(decryption keys to share and card index)
     StartGame(PeerID), // Sender's/dealer's ID
 }
 
