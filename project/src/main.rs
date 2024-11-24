@@ -80,31 +80,35 @@ fn setup_tracing(enable_jaeger: bool) {
 
 #[tokio::main]
 async fn run() -> Result<()> {
-    use test_util::*;
+    let terminal = ratatui::init();
+    App::new().run(terminal).await?;
+    ratatui::restore();
 
-    let peers = create_peers(30);
-    start_peers(&peers).await;
-
-    let p0_addr = peers[0].get_listen_addr().await;
-    let p0_id = peers[0].id.clone();
-    for p in peers.iter().skip(1) {
-        peer_connect(p, p0_addr.port()).await;
-    }
-
-    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-
-    for p in peers.iter().skip(1) {
-        verify_connected(&[peers[0].clone(), p.clone()]).await;
-
-        let msg = Message::GetPeerList(p.id.clone());
-        p.send(msg, &p0_id)
-            .await
-            .expect("Could not send GetPeerList");
-    }
-
-    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-
-    verify_connected(&peers).await;
+    // use test_util::*;
+    //
+    // let peers = create_peers(30);
+    // start_peers(&peers).await;
+    //
+    // let p0_addr = peers[0].get_listen_addr().await;
+    // let p0_id = peers[0].id.clone();
+    // for p in peers.iter().skip(1) {
+    //     peer_connect(p, p0_addr.port()).await;
+    // }
+    //
+    // tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+    //
+    // for p in peers.iter().skip(1) {
+    //     verify_connected(&[peers[0].clone(), p.clone()]).await;
+    //
+    //     let msg = Message::GetPeerList(p.id.clone());
+    //     p.send(msg, &p0_id)
+    //         .await
+    //         .expect("Could not send GetPeerList");
+    // }
+    //
+    // tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+    //
+    // verify_connected(&peers).await;
 
     Ok(())
 }
@@ -113,15 +117,9 @@ async fn run() -> Result<()> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    //color_eyre::install()?;
-    //setup_tracing(args.jaeger);
-    //run()
-
-    let mut terminal = ratatui::init();
-    let _app_result = App::new().run(terminal)?;
-    ratatui::restore();
-
-    Ok(())
+    color_eyre::install()?;
+    setup_tracing(args.jaeger);
+    run()
 }
 
 

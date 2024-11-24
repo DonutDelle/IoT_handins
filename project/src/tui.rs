@@ -1,4 +1,5 @@
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind, KeyCode, KeyModifiers};
+use futures::{FutureExt, StreamExt};
 use rand::Fill;
 use ratatui::{text::Text, Frame, layout::{Constraint, Layout}, DefaultTerminal};
 use ratatui::widgets::{Block, Row, Table, Paragraph, Borders};
@@ -34,6 +35,7 @@ pub struct App {
     players: Vec<PeerID>,
     hand_sizes: Vec<usize>,
     id: PeerID,
+    frame_counter: usize
 }
 
 impl App {
@@ -46,6 +48,7 @@ impl App {
             players: players.clone(),
             hand_sizes,
             id: players[4].clone(),
+            frame_counter: 0
         }
     }
 
@@ -66,14 +69,14 @@ impl App {
         } else if matches!(self.players.len(), 2..=5) {
             1
         } else {
-            f64::ceil((self.players.len() - 4) as f64 / 2 as f64) as usize
+            f64::ceil((self.players.len() - 4) as f64 / 2_f64) as usize
         };
         let right_players: usize = if self.players.len() == 1 {
             0
         } else if matches!(self.players.len(), 3..=5) {
             1
         } else {
-            f64::floor((self.players.len() - 4) as f64 / 2 as f64) as usize
+            f64::floor((self.players.len() - 4) as f64 / 2_f64) as usize
         };
         let mut j = right_players;
         let mut player_list: Vec<String> = self.players.iter().cycle().skip(my_index + left_players).take(top_players).map(|p| p.to_string()).collect();
@@ -92,11 +95,28 @@ impl App {
         (player_list, hand_sizes)
     } 
 
-    pub fn run(&mut self, mut terminal: DefaultTerminal) -> Result<()> {
+    pub async fn run(&mut self, mut terminal: DefaultTerminal) -> Result<()> {
+        let mut reader = event::EventStream::new();
+        let mut ticker = tokio::time::interval(tokio::time::Duration::from_millis(100));
+
         loop {
             terminal.draw(|frame| self.draw(frame))?;
+            let ev = tokio::select! {
+                maybe_event = reader.next().fuse() => {
+                    if let Some(Ok(ev)) = maybe_event {
+                        Some(ev)
+                    } else {
+                        println!("Event stream ended");
+                        None
+                    }
+                },
+                _ = ticker.tick().fuse() => {
+                    self.frame_counter += 1;
+                    None
+                }
+            };
 
-            if let Event::Key(key) = event::read()? {
+            if let Some(Event::Key(key)) = ev {
                 if key.kind == KeyEventKind::Press {
                     match key.code {
                         KeyCode::Esc => {
@@ -130,7 +150,7 @@ impl App {
                             let query = self.input.value().to_string();
                             let req = InputRequest::DeleteLine;
                             let _resp = self.input.handle(req);
-                            let play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
+                            let _play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
                             // todo!("Perform card play query");
                             continue
                         }
@@ -212,9 +232,9 @@ impl App {
 
 
         // Title
-        frame.render_widget(Block::bordered().title("Røvhul"), vertical_split[0]);
+        frame.render_widget(Block::bordered().title(format!("Røvhul, frame: {}", self.frame_counter)), vertical_split[0]);
 
-        let (player_list, hand_sizes) = self.create_player_list();
+        let (player_list, _hand_sizes) = self.create_player_list();
         let mut player_index = 0;
 
         // Top players
