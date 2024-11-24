@@ -22,7 +22,6 @@ pub struct Game {
     pub last_played_cards: Option<Vec<Card>>,
     pub last_player: PeerID,
     pub hand: Vec<Card>,
-    // Field for Kristian "cards" card key manager
 }
 
 impl Game {

@@ -15,7 +15,9 @@ pub enum Message {
     GetPeerList(PeerID), // Sender's ID
     PeerListResponse(HashMap<String,SocketAddr>), // Map of PeerID to LISTENING address
     ConnectResponse(PeerID, SocketAddr), // Sender's ID and the adrees sender is LISTENING on
-    InitializeGame(PeerID, Vec<PeerID>, usize), // Dealer's ID and the list of participants
+    AnnounceGame(PeerID), // Sender's ID (the host)
+    Ready(PeerID), // Sender's ID, list of participants, and number of jokers. Means sender is ready to play
+    InitializeGame(PeerID, Vec<PeerID>, usize), // host's ID and the list of participants and number of jokers
     MentalPokerMsg(MentalPokerMessage),
 }
 

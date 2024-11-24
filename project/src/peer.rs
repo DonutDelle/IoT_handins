@@ -23,6 +23,9 @@ pub struct Peer {
     rx: Mutex<Receiver<ChannelMsg>>,
     pub listen_addr: Mutex<SocketAddr>,
 
+    // Peers that are ready to play. Only valid if host has announced a game.
+    pub ready_peers: Mutex<Option<HashSet<PeerID>>>, 
+
     pub game_rx: Mutex<Receiver<MentalPokerMessage>>,
     pub game_tx: Mutex<Sender<MentalPokerMessage>>,
 }
@@ -52,6 +55,7 @@ impl Peer {
             socket_handler: Mutex::new(SocketHandler::new(id.clone(), tx)),
             rx: Mutex::new(rx),
             listen_addr: Mutex::new(listen_addr),
+            ready_peers: Mutex::new(None),
             game_rx: Mutex::new(game_rx),
             game_tx: Mutex::new(game_tx)
         }
@@ -173,11 +177,20 @@ impl Peer {
             Message::MentalPokerMsg(m) => {
                 self.game_tx.lock().await.send(m).await?;
             }
+            _ => {
+                error!("Unknown message type: {:?}", msg);
+            }
         }
         Ok(())
     }
 
     // GAME HANDLING BEYOND THIS POINT
+
+    pub async fn announce_game(self: Arc<Self>) -> Result<()> {
+        self.broadcast(Message::AnnounceGame(self.id.clone())).await?;
+
+        Ok(())
+    }
 
 
     #[instrument(skip_all, fields(id = %self.id))]

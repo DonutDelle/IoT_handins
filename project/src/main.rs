@@ -3,6 +3,8 @@
 use clap::Parser;
 use color_eyre::eyre::Result;
 use opentelemetry::global;
+use rand::seq::SliceRandom;
+use ratatui::layout::Rows;
 use std::sync::Arc;
 use time::macros::format_description;
 use time::UtcOffset;
@@ -10,6 +12,12 @@ use tracing_subscriber::filter::{EnvFilter, LevelFilter};
 use tracing_subscriber::fmt::time::OffsetTime;
 use tracing_subscriber::Layer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+use crossterm::event::{self, Event, KeyEvent, KeyEventKind, KeyCode, KeyModifiers};
+use ratatui::{text::Text, Frame, layout::{Constraint, Layout}, DefaultTerminal};
+use ratatui::widgets::{Block, Row, Table, Paragraph, Borders};
+use ratatui::prelude::*;
+use strum::IntoEnumIterator;
+use tui_input::{Input, InputRequest, StateChanged};
 
 mod game;
 mod game_elements;
@@ -20,8 +28,10 @@ mod mental_poker;
 use peer::Peer;
 use messages::Message;
 use game_elements::*;
+use tui::*;
 mod test_util;
 mod tests;
+mod tui;
 
 #[derive(Parser, Debug)]
 #[command(about)]
@@ -99,9 +109,20 @@ async fn run() -> Result<()> {
     Ok(())
 }
 
+
+
 fn main() -> Result<()> {
     let args = Args::parse();
-    color_eyre::install()?;
-    setup_tracing(args.jaeger);
-    run()
+    //color_eyre::install()?;
+    //setup_tracing(args.jaeger);
+    //run()
+
+    let mut terminal = ratatui::init();
+    let _app_result = App::new().run(terminal)?;
+    ratatui::restore();
+
+    Ok(())
 }
+
+
+
