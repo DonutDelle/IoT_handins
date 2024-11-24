@@ -47,87 +47,54 @@ impl MentalPoker {
         }
         for joker in 1..(jokers + 1) {
             cardkeys.push(key_gen());
-            card_list.push(Card::Joker(joker as usize));
+            card_list.push(Card::Joker(joker));
         }
-
-        let vec: Vec<Vec<u8>> = Vec::new();
 
         MentalPoker {
             keys: cardkeys,
             shuffle_key: self::key_gen(),
             id,
             card_list,
-            enc_cards: vec,
+            enc_cards: vec![],
             peer_chain,
             own_hand: vec![]
         }
     }
 
     pub fn initial_shuffle(&mut self) -> Message {
-        let mut enc_card: Vec<Vec<u8>> = Vec::new();
-        for card in self.card_list.iter() {
-            let ser_card_option = MentalPoker::card_serialize(card);
-
-            let ser_card = match ser_card_option {
-                Ok(bits) => bits,
-                Err(_) => panic!("could not serialize"),
-            };
-            let c_option = MentalPoker::encrypt(&self.shuffle_key.0, &ser_card);
-
-            let c = match c_option {
-                Ok(bits) => bits,
-                Err(err) => {
-                    panic!("could not encrypt: {}", err)
-                }
-            };
-
-            enc_card.push(c.clone());
-        }
+        let mut enc_card: Vec<Vec<u8>> = self.card_list.iter()
+            .map(|card| MentalPoker::card_serialize(card).expect("could not serialize"))
+            .map(|ser_card| MentalPoker::encrypt(&self.shuffle_key.0, &ser_card).expect("could not encrypt"))
+            .collect();
+        
         enc_card.shuffle(&mut thread_rng());
         self.enc_cards = enc_card.clone();
-        Message::MentalPokerMsg(MentalPokerMessage::Step1Shuffle(enc_card.clone()))
+        Message::MentalPokerMsg(MentalPokerMessage::Step1Shuffle(enc_card))
     }
 
-    pub fn step_1_shuffle(&mut self, enc_deck: &Vec<Vec<u8>>) -> Message {
+    pub fn step_1_shuffle(&mut self, enc_deck: &[Vec<u8>]) -> Message {
         //todo  peers need to shuffle the same way
-        let mut multi_enc_cards: Vec<Vec<u8>> = Vec::new();
-        self.enc_cards = enc_deck.clone();
-        for card_ser in enc_deck.iter() {
-            let card_enc = MentalPoker::encrypt(&self.shuffle_key.0, card_ser);
+        self.enc_cards = enc_deck.to_vec();
 
-            multi_enc_cards.push(match card_enc {
-                Ok(bits) => bits,
-                Err(err) => {
-                    panic!("could not encrypt: {}", err)
-                }
-            });
-        }
+        let mut multi_enc_cards: Vec<Vec<u8>> = enc_deck.iter()
+            .map(|card| MentalPoker::encrypt(&self.shuffle_key.0, card).expect("could not encrypt"))
+            .collect();
+
         multi_enc_cards.shuffle(&mut thread_rng()); //todo shuffle has to be identical
         Message::MentalPokerMsg(MentalPokerMessage::Step1Shuffle(multi_enc_cards))
     }
 
-    pub fn step_2_shuffle(&mut self, deck: &Vec<Vec<u8>>) -> Message {
-        let mut encrypted_deck: Vec<Vec<u8>> = Vec::new();
-        for (i, card) in deck.iter().enumerate() {
-            let c_option = MentalPoker::decrypt(&self.shuffle_key.1, card);
+    pub fn step_2_shuffle(&mut self, deck: &[Vec<u8>]) -> Message {
+        let encrypted_deck: Vec<Vec<u8>> = deck.iter().enumerate()
+            .map(|(i, card)| {
+                let c = MentalPoker::decrypt(&self.shuffle_key.1, card).expect("could not decrypt card");
+                let encrypted_card = MentalPoker::encrypt(&self.keys[i].0, &c).expect("could not encrypt card");
+                self.enc_cards[i] = encrypted_card.clone();
+                encrypted_card
+            })
+            .collect(); 
 
-            let c = match c_option {
-                Ok(bits) => bits,
-                Err(_) => panic!("could not unpack c"),
-            };
-            
-            let encrypted_card_option = MentalPoker::encrypt(&self.keys[i].0, &c);
-
-            let encrypted_card = match encrypted_card_option {
-                Ok(bits) => bits,
-                Err(_) => panic!("could not unpack card"),
-            };
-            self.enc_cards[i] = encrypted_card.clone();
-            encrypted_deck.push(encrypted_card);
-        }
-        Message::MentalPokerMsg(MentalPokerMessage::Step2Shuffle(
-            encrypted_deck,
-        ))
+        Message::MentalPokerMsg(MentalPokerMessage::Step2Shuffle(encrypted_deck))
     }
 
     pub fn deal_cards(&mut self) -> Vec<Message> {
@@ -148,8 +115,8 @@ impl MentalPoker {
                 current_deals_peer.push(current_card_index);
                 deals.insert(key, current_deals_peer);
             }
-            current_peer = current_peer + 1;
-            current_card_index = current_card_index + 1;
+            current_peer += 1;
+            current_card_index += 1;
         }
         let mut messages: Vec<Message> = vec![];
         for (id, card_indexes) in deals.clone().into_iter() {
@@ -167,21 +134,21 @@ impl MentalPoker {
             messages.push(message);
         }
         for card_index in self.own_hand.clone() {
-            self.enc_cards[card_index.clone()] = MentalPoker::decrypt(&self.keys[card_index].1, &self.enc_cards[card_index.clone()]).expect("could not decrypt card");
+            self.enc_cards[card_index] = MentalPoker::decrypt(&self.keys[card_index].1, &self.enc_cards[card_index]).expect("could not decrypt card");
         }
         messages
     }
 
-    pub fn recieve_shuffled_deck(&mut self, keys: &Vec<DecryptionKey>, recieved_deck: &Vec<Vec<u8>>, deals: &HashMap<PeerID, Vec<usize>>) -> Vec<Message> {
+    pub fn recieve_shuffled_deck(&mut self, keys: &[DecryptionKey], recieved_deck: &[Vec<u8>], deals: &HashMap<PeerID, Vec<usize>>) -> Vec<Message> {
         self.enc_cards = recieved_deck.to_vec();
         let my_cards = deals.get(&self.id).expect("could not get deals for self");
         self.own_hand = my_cards.to_vec();
         for (i, card_index) in my_cards.iter().enumerate() {
-            let first_decrypt = MentalPoker::decrypt(&keys[i], &self.enc_cards[card_index.clone()]).expect("could not decrypt card");
-            self.enc_cards[card_index.clone()] = MentalPoker::decrypt(&self.keys[*card_index].1, &first_decrypt).expect("could not decrypt card");
+            let first_decrypt = MentalPoker::decrypt(&keys[i], &self.enc_cards[*card_index]).expect("could not decrypt card");
+            self.enc_cards[*card_index] = MentalPoker::decrypt(&self.keys[*card_index].1, &first_decrypt).expect("could not decrypt card");
         }
         let mut messages: Vec<Message> = vec![];
-        for (id, card_indexes) in deals.into_iter() {
+        for (id, card_indexes) in deals.iter() {
             if id == &self.id {
                 continue;
             }
@@ -197,14 +164,14 @@ impl MentalPoker {
         messages
     }
 
-    pub fn recieve_keys(&mut self, keys: &Vec<DecryptionKey>) {
+    pub fn recieve_keys(&mut self, keys: &[DecryptionKey]) {
         for (i, card_index) in self.own_hand.iter().enumerate() {
-            self.enc_cards[card_index.clone()] = MentalPoker::decrypt(&keys[i], &self.enc_cards[*card_index]).expect("could not decrypt card");
+            self.enc_cards[*card_index] = MentalPoker::decrypt(&keys[i], &self.enc_cards[*card_index]).expect("could not decrypt card");
         }
     }
 
     pub fn receive_private_card(&mut self, key: &DecryptionKey, index: &usize) {
-        self.enc_cards[*index] = MentalPoker::decrypt(&key, &self.enc_cards[*index]).expect("could not decrypt card");
+        self.enc_cards[*index] = MentalPoker::decrypt(key, &self.enc_cards[*index]).expect("could not decrypt card");
     }
 
     //indexes to share, can only share your hand
