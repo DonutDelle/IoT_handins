@@ -1,6 +1,6 @@
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind, KeyCode, KeyModifiers};
 use futures::{FutureExt, StreamExt};
-use rand::Fill;
+use rand::seq::SliceRandom;
 use ratatui::{text::Text, Frame, layout::{Constraint, Layout}, DefaultTerminal};
 use ratatui::widgets::{Block, Row, Table, Paragraph, Borders};
 use ratatui::prelude::*;
@@ -35,6 +35,7 @@ pub struct App {
     players: Vec<PeerID>,
     hand_sizes: Vec<usize>,
     id: PeerID,
+    should_quit: bool,
     frame_counter: usize
 }
 
@@ -48,6 +49,7 @@ impl App {
             players: players.clone(),
             hand_sizes,
             id: players[4].clone(),
+            should_quit: false,
             frame_counter: 0
         }
     }
@@ -95,11 +97,100 @@ impl App {
         (player_list, hand_sizes)
     } 
 
+    /// Create a table with the given hand. Returns table along with minimum needed table height
+    fn create_table(&self, mut hand: Vec<Card>) -> (Table, usize) {
+        use Constraint::{Length, Fill};
+
+        hand.sort();
+        let max_len = hand.iter().map(|c| c.to_string().len()).max().unwrap();
+        
+        // Order: spades, hearts, diamonds, clubs, jokers
+        let mut grouped_cards: Vec<Vec<Card>> = vec![vec![], vec![], vec![], vec![], vec![]];
+        for c in hand.into_iter().rev() {
+            let idx = match c {
+                Card::Card(Suit::Spades, _) => 0,
+                Card::Card(Suit::Hearts, _) => 1,
+                Card::Card(Suit::Diamonds, _) => 2,
+                Card::Card(Suit::Clubs, _) => 3,
+                Card::Joker(_) => 4,
+            };
+            grouped_cards[idx].push(c);
+        }
+        let min_height = grouped_cards.iter().map(|g| g.len()).max().unwrap();
+        let mut row_vecs: Vec<Vec<String>> = vec![vec![]; max_len];
+        while !grouped_cards.iter().all(|g| g.is_empty()) {
+            for i in 0..max_len {
+                for g in &mut grouped_cards {
+                    if let Some(c) = g.pop() {
+                        row_vecs[i].push(format!("{}) {}", c.to_number(), c));
+                    } else {
+                        row_vecs[i].push("".to_string());
+                    }
+                }
+            }
+        }
+
+        let widths: Vec<Constraint> = vec![Fill(1); 5];
+        let rows = row_vecs.into_iter().map(|rv| Row::new(rv)).collect::<Vec<Row>>();
+        let table = Table::new(rows, widths)
+            // .column_spacing(5)
+            .block(Block::bordered().title("Your hand"));
+
+        (table, min_height)
+    }
+
+    async fn handle_key_event(&mut self, event: KeyEvent) {
+        if event.kind != KeyEventKind::Press {
+            return;
+        }
+        match event.code {
+            KeyCode::Esc => {
+                let req = InputRequest::DeleteLine;
+                let _resp = self.input.handle(req);
+            },
+            KeyCode::Char('q') => {
+                self.should_quit = true; 
+            },
+            KeyCode::Char(' ') => {
+                let req = InputRequest::InsertChar(' ');
+                let _resp = self.input.handle(req);
+            },
+            KeyCode::Char(to_insert) if to_insert.is_numeric() => {
+                let req = InputRequest::InsertChar(to_insert);
+                let _resp = self.input.handle(req);
+            },
+            KeyCode::Backspace => {
+                let req = InputRequest::DeletePrevChar;
+                let _resp = self.input.handle(req);
+            },
+            KeyCode::Right => {
+                let req = InputRequest::GoToNextChar;
+                let _resp = self.input.handle(req);
+            }
+            KeyCode::Left => {
+                let req = InputRequest::GoToPrevChar;
+                let _resp = self.input.handle(req);
+            }
+            KeyCode::Enter => {
+                let query = self.input.value().to_string();
+                let req = InputRequest::DeleteLine;
+                let _resp = self.input.handle(req);
+                let _play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
+                // todo!("Perform card play query");
+            }
+            _ => ()
+        }
+        
+    }
+
     pub async fn run(&mut self, mut terminal: DefaultTerminal) -> Result<()> {
         let mut reader = event::EventStream::new();
         let mut ticker = tokio::time::interval(tokio::time::Duration::from_millis(100));
 
         loop {
+            if self.should_quit {
+                return Ok(());
+            }
             terminal.draw(|frame| self.draw(frame))?;
             let ev = tokio::select! {
                 maybe_event = reader.next().fuse() => {
@@ -116,47 +207,12 @@ impl App {
                 }
             };
 
-            if let Some(Event::Key(key)) = ev {
-                if key.kind == KeyEventKind::Press {
-                    match key.code {
-                        KeyCode::Esc => {
-                            let req = InputRequest::DeleteLine;
-                            let _resp = self.input.handle(req);
-                        },
-                        KeyCode::Char('q') => {
-                            return Ok(())
-                        },
-                        KeyCode::Char(' ') => {
-                            let req = InputRequest::InsertChar(' ');
-                            let _resp = self.input.handle(req);
-                        },
-                        KeyCode::Char(to_insert) if to_insert.is_numeric() => {
-                            let req = InputRequest::InsertChar(to_insert);
-                            let _resp = self.input.handle(req);
-                        },
-                        KeyCode::Backspace => {
-                            let req = InputRequest::DeletePrevChar;
-                            let _resp = self.input.handle(req);
-                        },
-                        KeyCode::Right => {
-                            let req = InputRequest::GoToNextChar;
-                            let _resp = self.input.handle(req);
-                        }
-                        KeyCode::Left => {
-                            let req = InputRequest::GoToPrevChar;
-                            let _resp = self.input.handle(req);
-                        }
-                        KeyCode::Enter => {
-                            let query = self.input.value().to_string();
-                            let req = InputRequest::DeleteLine;
-                            let _resp = self.input.handle(req);
-                            let _play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
-                            // todo!("Perform card play query");
-                            continue
-                        }
-                        _ => continue
-                    }
-                }
+            match ev {
+                Some(Event::Key(key)) => {
+                    self.handle_key_event(key).await;
+                },
+                None => (),
+                _ => ()
             }
         }
     }
@@ -164,6 +220,11 @@ impl App {
     fn draw(&self, frame: &mut Frame) {
 
         use Constraint::{Fill, Length, Min};
+        
+        let all_cards = all_cards(3);
+        let mut rng = rand::thread_rng();
+        let hand = all_cards.choose_multiple(&mut rng, 13);
+        let (table, hand_height) = self.create_table(hand.cloned().collect());
 
         let sub = self.players.len().saturating_sub(6);
         let extra_layers = sub/2 + (sub%2 != 0) as usize;
@@ -173,7 +234,7 @@ impl App {
             top_vert_layout.push(Fill(2));
             top_vert_layout.push(Fill(1));
         }
-        top_vert_layout.push(Fill(2));
+        top_vert_layout.push(Length(hand_height as u16));
         top_vert_layout.push(Length(3));
         let vertical = Layout::vertical(top_vert_layout);
         let vertical_split = vertical.split(frame.area());
@@ -202,34 +263,10 @@ impl App {
         
         let horizontal_mid = Layout::horizontal([Length(20), Fill(1), Length(40), Fill(1), Length(20)]);
 
-        let n_rows = 5;
-        let all_cards = all_cards(3);
-        let n_cols = all_cards.len().div_ceil(n_rows);
-        let mut rows = vec![];
-        let mut max_len = 0;
-        for i in 0..n_rows {
-            let mut row = vec![];
-            for j in 0..n_cols {
-                let idx = i * n_cols + j;
-                if let Some(c) = all_cards.get(idx) {
-                    let s = c.to_string();
-                    if s.len() > max_len {
-                        max_len = s.len();
-                    }
-                    row.push(s);
-                }
-            }
-            rows.push(Row::new(row));
-        }
-        let widths: Vec<Constraint> = rows.iter().map(|_r| Constraint::Length(max_len as u16)).collect();
-        let table = Table::new(rows, widths)
-            .block(Block::bordered().title("Your hand"));
 
         let input = Paragraph::new(self.input.value())
             .style(Style::default().fg(Color::Yellow))
             .block(Block::default().borders(Borders::ALL).title("Input"));
-
-
 
         // Title
         frame.render_widget(Block::bordered().title(format!("Røvhul, frame: {}", self.frame_counter)), vertical_split[0]);
