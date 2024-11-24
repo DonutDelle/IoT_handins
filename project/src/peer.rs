@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use tracing::{error, info, instrument, debug};
+use tracing::{error, warn, info, instrument, debug};
 use uuid::Uuid;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::{Receiver, Sender};
@@ -14,6 +14,7 @@ use crate::messages::*;
 use crate::network::SocketHandler;
 use crate::game::Game;
 use crate::game_elements::*;
+use crate::tui::App;
 
 #[derive(Debug)]
 pub struct Peer {
@@ -107,7 +108,7 @@ impl Peer {
         self.socket_handler.lock().await.send(msg, dst).await
     }
 
-    pub async fn send_many(&self, msg: Message, dsts: &Vec<PeerID>) -> Result<()> {
+    pub async fn send_many(&self, msg: Message, dsts: &[PeerID]) -> Result<()> {
         for dst in dsts.iter() {
             self.send(msg.clone(), dst).await?;
         }
@@ -117,7 +118,8 @@ impl Peer {
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn broadcast(&self, msg: Message) -> Result<()> {
         let ps = self.peer_set.lock().await.clone();
-        self.send_many(msg, &ps.into_iter().collect()).await
+        let dsts = ps.into_iter().collect::<Vec<PeerID>>();
+        self.send_many(msg, &dsts).await
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
@@ -168,17 +170,27 @@ impl Peer {
             Message::ConnectResponse(_, _) => {
                 error!("Received ConnectResponse message. This should not happen!");
             },
+            Message::Ready(participant) => {
+                let mut lock = self.ready_peers.lock().await;
+                if let Some(set) = lock.as_mut() {
+                    set.insert(participant);
+                } else {
+                    warn!("Received Ready message, but no game has been announced.");
+                }
+            }
+            Message::AnnounceGame(host) => {
+                info!("Received game announcement from host: {}. Autojoining...", host);
+                let msg = Message::Ready(self.id.clone());
+                self.send(msg, &host).await?;
+            }
             Message::InitializeGame(dealer, participants, jokers) => {
                 let s = self.clone();
                 tokio::spawn(async move {
-                    s.game_handler(dealer, participants, jokers).await;
+                    let _ = s.game_handler(dealer, participants, jokers).await;
                 });
             }
             Message::MentalPokerMsg(m) => {
                 self.game_tx.lock().await.send(m).await?;
-            }
-            _ => {
-                error!("Unknown message type: {:?}", msg);
             }
         }
         Ok(())
@@ -186,8 +198,31 @@ impl Peer {
 
     // GAME HANDLING BEYOND THIS POINT
 
+    #[instrument(skip_all, fields(id = %self.id))]
     pub async fn announce_game(self: Arc<Self>) -> Result<()> {
         self.broadcast(Message::AnnounceGame(self.id.clone())).await?;
+
+        let mut lock = self.ready_peers.lock().await;
+        *lock = Some(HashSet::new());
+        drop(lock);
+
+        info!("Announced game. Waiting for players to join.");
+        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await; 
+
+        let lock = self.ready_peers.lock().await;
+        let participants = lock.clone().expect("No participant set. Should not happen");
+        drop(lock);
+
+        if participants.is_empty() {
+            warn!("No participants joined the game. Cancelling game.");
+            self.ready_peers.lock().await.take();
+            return Ok(());
+        } else {
+            info!("All participants joined the game. Starting game...");
+            let participants: Vec<PeerID> = participants.into_iter().collect();
+            let msg = Message::InitializeGame(self.id.clone(), participants.clone(), 3);
+            self.send_many(msg, &participants).await?;
+        }
 
         Ok(())
     }
@@ -198,6 +233,12 @@ impl Peer {
         let mut rx = self.game_rx.lock().await;
         let mut mp = MentalPoker::new(jokers, self.id.clone(), players.clone());
         let mut game = Game::new(players.clone(), self.id.clone());
+
+        let terminal = ratatui::init();
+        let mut app = App::new(&game);
+        tokio::spawn(async move {
+            let _ = app.run(terminal, &game).await;
+        });
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
