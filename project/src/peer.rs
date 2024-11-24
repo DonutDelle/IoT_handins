@@ -235,10 +235,10 @@ impl Peer {
         let mut game = Game::new(players.clone(), self.id.clone());
 
         let terminal = ratatui::init();
-        let mut app = App::new(&game);
-        tokio::spawn(async move {
-            let _ = app.run(terminal, &game).await;
-        });
+        // let mut app = App::new(&game);
+        // tokio::spawn(async move {
+        //     let _ = app.run(terminal, &game).await;
+        // });
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");

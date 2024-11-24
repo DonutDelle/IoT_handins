@@ -39,7 +39,7 @@ pub struct App {
 impl App {
     pub fn new() -> Self {
         let mut rng = rand::thread_rng();
-        let players = vec!["Alice".into(), "Bob".into(), "Charlie".into(), "David".into(), "Eve".into(), "Frank".into()];
+        let players = vec!["Alice".into(), "Bob".into(), "Charlie".into(), "David".into(), "Eve".into(), "Frank".into(), "Grace".into()];
         let hand_sizes: Vec<usize> = (0..players.len()).map(|_| rng.gen_range(10..20)).collect();
         Self {
             input: "".into(),
@@ -68,24 +68,24 @@ impl App {
         } else {
             f64::ceil((self.players.len() - 4) as f64 / 2 as f64) as usize
         };
-        let mut right_players: usize = if self.players.len() == 1 {
+        let right_players: usize = if self.players.len() == 1 {
             0
         } else if matches!(self.players.len(), 3..=5) {
             1
         } else {
             f64::floor((self.players.len() - 4) as f64 / 2 as f64) as usize
         };
-
+        let mut j = right_players;
         let mut player_list: Vec<String> = self.players.iter().cycle().skip(my_index + left_players).take(top_players).map(|p| p.to_string()).collect();
         let mut hand_sizes: Vec<usize> = self.hand_sizes.iter().cycle().skip(my_index + left_players).take(top_players).copied().collect();
         for i in (1..left_players+1).rev() {
             player_list.extend(self.players.iter().cycle().skip(my_index + i - 1).take(1).map(|p| p.to_string()));
             hand_sizes.extend(self.hand_sizes.iter().cycle().skip(my_index + i - 1).take(1).copied());
-            if right_players > 0 {
+            if j > 0 {
 
-                player_list.extend(self.players.iter().cycle().skip(my_index + left_players + top_players + right_players - i).take(1).map(|p| p.to_string()));
-                hand_sizes.extend(self.hand_sizes.iter().cycle().skip(my_index + left_players + top_players + right_players - i).take(1).copied());
-                right_players -= 1;
+                player_list.extend(self.players.iter().cycle().skip(my_index + left_players + top_players + right_players - j).take(1).map(|p| p.to_string()));
+                hand_sizes.extend(self.hand_sizes.iter().cycle().skip(my_index + left_players + top_players + right_players - j).take(1).copied());
+                j -= 1;
             }
         }
     
@@ -145,8 +145,22 @@ impl App {
 
         use Constraint::{Fill, Length, Min};
 
-        let vertical = Layout::vertical([Length(1), Length(10), Min(2), Length(10), Min(2), Length(10), Length(3)]);
-        let [title_area, top_players, top_space, play_area, bottom_space, your_hand, input_area] = vertical.areas(frame.area());
+        let sub = self.players.len().saturating_sub(6);
+        let extra_layers = sub/2 + (sub%2 != 0) as usize;
+
+        let mut top_vert_layout = vec![Length(1), Fill(2), Fill(1), Fill(2), Fill(1)];
+        for _ in 0..extra_layers {
+            top_vert_layout.push(Fill(2));
+            top_vert_layout.push(Fill(1));
+        }
+        top_vert_layout.push(Fill(2));
+        top_vert_layout.push(Length(3));
+        let vertical = Layout::vertical(top_vert_layout);
+        let vertical_split = vertical.split(frame.area());
+  
+        
+        //let vertical = Layout::vertical([Length(1), Fill(1), Min(2), Fill(1), Min(2), Fill(1), Length(3)]);
+        //let [title_area, top_players, top_space, play_area, bottom_space, your_hand, input_area] = vertical.areas(frame.area());
         
         let mut top_layout = vec![Fill(1)];
         if self.players.len() == 1{
@@ -197,13 +211,14 @@ impl App {
 
 
 
-
-        frame.render_widget(Block::bordered().title("Røvhul"), title_area);
+        // Title
+        frame.render_widget(Block::bordered().title("Røvhul"), vertical_split[0]);
 
         let (player_list, hand_sizes) = self.create_player_list();
         let mut player_index = 0;
 
-        let top_areas = horizontal_top.split(top_players);
+        // Top players
+        let top_areas = horizontal_top.split(vertical_split[1]);
         frame.render_widget(Block::default().title(""), top_areas[0]);
         for i in (1..top_areas.len() - 1).step_by(2) {
             frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), top_areas[i]);
@@ -211,9 +226,11 @@ impl App {
             player_index += 1;
         }
 
-        frame.render_widget(Block::default().title(""), top_space);
+        // Spacing
+        frame.render_widget(Block::default().title(""), vertical_split[2]);
 
-        let [left_players, left_space, card_pile, right_space, right_players] = horizontal_mid.areas(play_area);
+        // First middle layer
+        let [left_players, left_space, card_pile, right_space, right_players] = horizontal_mid.areas(vertical_split[3]);
         frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), left_players);
         player_index += 1;
         frame.render_widget(Block::default().title(""), left_space);
@@ -222,10 +239,28 @@ impl App {
         frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), right_players);
         player_index += 1;
 
-        frame.render_widget(Block::default().title(""), bottom_space);
+        // Spacing
+        frame.render_widget(Block::default().title(""), vertical_split[4]);
 
-        frame.render_widget(table, your_hand);
+        // Further middle layers
+        for i in (0..(player_list.len().saturating_sub(6)+1)).step_by(2) {
+            let horizontal_mid2 = Layout::horizontal([Length(20), Fill(1), Length(20)]);
+            let [left_players2, space, right_players2] = horizontal_mid2.areas(vertical_split[5 + i]);
+            frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), left_players2);
+            player_index += 1;
+            frame.render_widget(Block::default().title(""), space);
+            if player_index < player_list.len() {
+                frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), right_players2);
+                player_index += 1;
+            } else {
+                frame.render_widget(Block::default().title(""), right_players2);
+            }
+        }
 
-        frame.render_widget(input, input_area);
+        // Hand
+        frame.render_widget(table, vertical_split[vertical_split.len() - 2]);
+
+        // Input
+        frame.render_widget(input, vertical_split[vertical_split.len() - 1]);
     }
 }
