@@ -1,12 +1,16 @@
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind, KeyCode, KeyModifiers};
+use rand::Fill;
 use ratatui::{text::Text, Frame, layout::{Constraint, Layout}, DefaultTerminal};
 use ratatui::widgets::{Block, Row, Table, Paragraph, Borders};
 use ratatui::prelude::*;
 use strum::IntoEnumIterator;
 use tui_input::{Input, InputRequest, StateChanged};
 use color_eyre::eyre::Result;
+use rand::{thread_rng, Rng};
+use core::panic;
+use std::f64::*;
 
-
+use crate::messages::*;
 use crate::game_elements::*;
 
 
@@ -27,14 +31,66 @@ fn all_cards(jokers: usize) -> Vec<Card> {
 pub struct App {
     // Current value of the input field
     input: Input,
+    players: Vec<PeerID>,
+    hand_sizes: Vec<usize>,
+    id: PeerID,
 }
 
 impl App {
     pub fn new() -> Self {
+        let mut rng = rand::thread_rng();
+        let players = vec!["Alice".into(), "Bob".into(), "Charlie".into(), "David".into(), "Eve".into(), "Frank".into()];
+        let hand_sizes: Vec<usize> = (0..players.len()).map(|_| rng.gen_range(10..20)).collect();
         Self {
             input: "".into(),
+            players: players.clone(),
+            hand_sizes,
+            id: players[4].clone(),
         }
     }
+
+    fn create_player_list(&self) -> (Vec<String>,Vec<usize>) {
+        let my_index = self.players.iter().position(|p| p == &self.id).unwrap() + 1;
+
+        let top_players: usize = if self.players.len() == 1 {
+            0
+        } else if matches!(self.players.len(), 2..=4) {
+            1
+        } else if self.players.len() == 5 {
+            2
+        } else {
+            3
+        };
+        let left_players: usize = if self.players.len() == 1 {
+            0
+        } else if matches!(self.players.len(), 2..=5) {
+            1
+        } else {
+            f64::ceil((self.players.len() - 4) as f64 / 2 as f64) as usize
+        };
+        let mut right_players: usize = if self.players.len() == 1 {
+            0
+        } else if matches!(self.players.len(), 3..=5) {
+            1
+        } else {
+            f64::floor((self.players.len() - 4) as f64 / 2 as f64) as usize
+        };
+
+        let mut player_list: Vec<String> = self.players.iter().cycle().skip(my_index + left_players).take(top_players).map(|p| p.to_string()).collect();
+        let mut hand_sizes: Vec<usize> = self.hand_sizes.iter().cycle().skip(my_index + left_players).take(top_players).copied().collect();
+        for i in (1..left_players+1).rev() {
+            player_list.extend(self.players.iter().cycle().skip(my_index + i - 1).take(1).map(|p| p.to_string()));
+            hand_sizes.extend(self.hand_sizes.iter().cycle().skip(my_index + i - 1).take(1).copied());
+            if right_players > 0 {
+
+                player_list.extend(self.players.iter().cycle().skip(my_index + left_players + top_players + right_players - i).take(1).map(|p| p.to_string()));
+                hand_sizes.extend(self.hand_sizes.iter().cycle().skip(my_index + left_players + top_players + right_players - i).take(1).copied());
+                right_players -= 1;
+            }
+        }
+    
+        (player_list, hand_sizes)
+    } 
 
     pub fn run(&mut self, mut terminal: DefaultTerminal) -> Result<()> {
         loop {
@@ -61,23 +117,23 @@ impl App {
                         KeyCode::Backspace => {
                             let req = InputRequest::DeletePrevChar;
                             let _resp = self.input.handle(req);
-                        },      
+                        },
                         KeyCode::Right => {
                             let req = InputRequest::GoToNextChar;
                             let _resp = self.input.handle(req);
-                        }       
+                        }
                         KeyCode::Left => {
                             let req = InputRequest::GoToPrevChar;
                             let _resp = self.input.handle(req);
-                        }       
+                        }
                         KeyCode::Enter => {
                             let query = self.input.value().to_string();
                             let req = InputRequest::DeleteLine;
                             let _resp = self.input.handle(req);
-                            let play: Vec<Card> = query.split(' ').map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
-                            todo!("Perform card play query");
+                            let play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
+                            // todo!("Perform card play query");
                             continue
-                        }       
+                        }
                         _ => continue
                     }
                 }
@@ -86,15 +142,32 @@ impl App {
     }
 
     fn draw(&self, frame: &mut Frame) {
-        //let text = Text::raw("Hello World!");
-        //frame.render_widget(text, frame.area());
-    
+
         use Constraint::{Fill, Length, Min};
-    
-        let vertical = Layout::vertical([Length(1), Min(0), Length(10), Length(3)]);
-        let [title_area, play_area, your_hand, input_area] = vertical.areas(frame.area());
-        let horizontal = Layout::horizontal([Fill(1); 3]);
-    
+
+        let vertical = Layout::vertical([Length(1), Length(10), Min(2), Length(10), Min(2), Length(10), Length(3)]);
+        let [title_area, top_players, top_space, play_area, bottom_space, your_hand, input_area] = vertical.areas(frame.area());
+        
+        let mut top_layout = vec![Fill(1)];
+        if self.players.len() == 1{
+        }else if matches!(self.players.len(), 2..=4) {
+            top_layout.push(Length(20));
+            top_layout.push(Fill(1));
+        } else if self.players.len() == 5 {
+            top_layout.push(Length(20));
+            top_layout.push(Fill(1));
+            top_layout.push(Length(20));
+            top_layout.push(Fill(1));
+        } else {
+            for _ in 0..3 {
+                top_layout.push(Length(20));
+                top_layout.push(Fill(1));
+            }
+        }
+        let horizontal_top = Layout::horizontal(top_layout);
+        
+        let horizontal_mid = Layout::horizontal([Length(20), Fill(1), Length(40), Fill(1), Length(20)]);
+
         let n_rows = 5;
         let all_cards = all_cards(3);
         let n_cols = all_cards.len().div_ceil(n_rows);
@@ -117,29 +190,42 @@ impl App {
         let widths: Vec<Constraint> = rows.iter().map(|_r| Constraint::Length(max_len as u16)).collect();
         let table = Table::new(rows, widths)
             .block(Block::bordered().title("Your hand"));
-        
-        
 
-        
-        
-        
-    
-
-        //let scroll = app.input.visual_scroll(width as usize); // Scroll??
         let input = Paragraph::new(self.input.value())
             .style(Style::default().fg(Color::Yellow))
-            //.scroll((0, scroll as u16)) // Scroll??
             .block(Block::default().borders(Borders::ALL).title("Input"));
 
 
 
-            
-        frame.render_widget(Block::bordered().title("Røvhul"), title_area);
-        frame.render_widget(table, your_hand);
-        frame.render_widget(input, input_area);
 
-        //let [left_area, right_area] = horizontal.areas(play_area);
-        //frame.render_widget(Block::bordered().title("Left"), left_area);
-        //frame.render_widget(Block::bordered().title("Right"), right_area);
+        frame.render_widget(Block::bordered().title("Røvhul"), title_area);
+
+        let (player_list, hand_sizes) = self.create_player_list();
+        let mut player_index = 0;
+
+        let top_areas = horizontal_top.split(top_players);
+        frame.render_widget(Block::default().title(""), top_areas[0]);
+        for i in (1..top_areas.len() - 1).step_by(2) {
+            frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), top_areas[i]);
+            frame.render_widget(Block::default().title(""), top_areas[i + 1]);
+            player_index += 1;
+        }
+
+        frame.render_widget(Block::default().title(""), top_space);
+
+        let [left_players, left_space, card_pile, right_space, right_players] = horizontal_mid.areas(play_area);
+        frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), left_players);
+        player_index += 1;
+        frame.render_widget(Block::default().title(""), left_space);
+        frame.render_widget(Block::bordered().title("Cardpile"), card_pile);
+        frame.render_widget(Block::default().title(""), right_space);
+        frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), right_players);
+        player_index += 1;
+
+        frame.render_widget(Block::default().title(""), bottom_space);
+
+        frame.render_widget(table, your_hand);
+
+        frame.render_widget(input, input_area);
     }
 }
