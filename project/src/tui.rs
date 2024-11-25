@@ -1,8 +1,9 @@
-use crossterm::event::{self, Event, KeyEvent, KeyEventKind, KeyCode, KeyModifiers};
+use crossterm::event::{self, Event, KeyEvent, KeyEventKind, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
 use futures::{FutureExt, StreamExt};
+use opentelemetry::Key;
 use rand::seq::SliceRandom;
-use ratatui::{text::Text, Frame, layout::{Constraint, Layout}, DefaultTerminal};
-use ratatui::widgets::{Block, Row, Table, Paragraph, Borders};
+use ratatui::{layout::{Constraint, Layout}, text::Text, DefaultTerminal, Frame};
+use ratatui::widgets::{Block, Row, Table, Paragraph, Borders, Wrap, Scrollbar, ScrollbarOrientation, ScrollbarState};
 use ratatui::prelude::*;
 use strum::IntoEnumIterator;
 use tui_input::{Input, InputRequest, StateChanged};
@@ -31,25 +32,37 @@ fn all_cards(jokers: usize) -> Vec<Card> {
     card_list
 }
 
-pub struct App {
+pub struct App<'a> {
     // Current value of the input field
     game: Arc<Game>,
     input: Input,
     should_quit: bool,
-    frame_counter: usize
+    frame_counter: usize,
+    log: Vec<Line<'a>>,
+    log_scroll: usize,
 }
 
-impl App {
+impl App<'_> {
     pub fn new(game: Arc<Game>) -> Self {
         // let mut rng = rand::thread_rng();
         // let players = vec!["Alice".into(), "Bob".into(), "Charlie".into(), "David".into(), "Eve".into(), "Frank".into(), "Grace".into()];
         // let hand_sizes: Vec<usize> = (0..players.len()).map(|_| rng.gen_range(10..20)).collect();
+        let mut log: Vec<Line<>> = vec![];
+        for i in 1..20 {
+            log.push(Line::from(format!("This is a log message {}", i)));
+        }
         Self {
             game,
             input: "".into(),
             should_quit: false,
-            frame_counter: 0
+            frame_counter: 0,
+            log,
+            log_scroll: 0,
         }
+    }
+
+    pub fn add_log(&mut self, msg: String) {
+        self.log.push(Line::from(msg));
     }
 
     fn create_player_list(&self) -> (Vec<String>,Vec<usize>) {
@@ -156,7 +169,7 @@ impl App {
                 let req = InputRequest::InsertChar(' ');
                 let _resp = self.input.handle(req);
             },
-            KeyCode::Char(to_insert) if to_insert.is_numeric() => {
+            KeyCode::Char(to_insert) => {
                 let req = InputRequest::InsertChar(to_insert);
                 let _resp = self.input.handle(req);
             },
@@ -172,18 +185,62 @@ impl App {
                 let req = InputRequest::GoToPrevChar;
                 let _resp = self.input.handle(req);
             }
+            KeyCode::Down => {
+                if self.log_scroll < self.log.len() {
+                    self.log_scroll += 1;
+                }
+            },
+            KeyCode::Up => {
+                self.log_scroll = self.log_scroll.saturating_sub(1);
+            },
             KeyCode::Enter => {
                 let query = self.input.value().to_string();
                 let req = InputRequest::DeleteLine;
                 let _resp = self.input.handle(req);
-                let _play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
+                //let _play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
                 
+                let input = query.split(' ').collect::<Vec<&str>>();
+
+                if input.len() == 0 {
+                    return
+                } 
+
+                match input[0] {
+                    "play" => {
+                        let pure_numbers = input[1..].iter().map(|i| if !i.to_string().parse::<usize>().is_ok() {return false} else {true}).all(|i| i);
+                        if !pure_numbers {
+                            self.log.push(Line::from(">Invalid play".to_string().red()));
+                            return
+                        }
+                        let play: Vec<Card> = input[1..].iter().map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
+
+                        let next_move = if self.game.current_player != self.game.id {
+                            Move::BreakIn(self.game.id.clone(), play)
+                        } else if play.len() == 1 {
+                            match &play[0] {
+                                Card::Card(_, Rank::Ten) => Move::BoardClear(self.game.id.clone(), play[0].clone()),
+                                Card::Joker(_) => Move::BoardClear(self.game.id.clone(), play[0].clone()),
+                                Card::Card(_,_) => Move::PlayCards(self.game.id.clone(), play),                                
+                            }
+                        } else {
+                            Move::PlayCards(self.game.id.clone(), play)
+                        };
+
+                        let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.game.id.clone(), next_move));
+                        }
+                        "pass" => {
+                            let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.game.id.clone(), Move::Pass(self.game.id.clone())));
+                        },
+                        _ => ()
+                    }
+                }
+
                 // todo!("Perform card play query");
-            }
             _ => ()
         }
-        
     }
+        
+    
 
     pub async fn run(&mut self, mut terminal: DefaultTerminal) -> Result<()> {
         let mut reader = event::EventStream::new();
@@ -208,7 +265,6 @@ impl App {
                     None
                 }
             };
-
             match ev {
                 Some(Event::Key(key)) => {
                     self.handle_key_event(key).await;
@@ -219,7 +275,7 @@ impl App {
         }
     }
 
-    fn draw(&self, frame: &mut Frame) {
+    fn draw(&mut self, frame: &mut Frame) {
 
         use Constraint::{Fill, Length, Min};
         
@@ -345,11 +401,23 @@ impl App {
         // frame.render_widget(input, vertical_split[vertical_split.len() - 1]);
         frame.render_widget(input, input_area);
 
-        // Log
-        let log = Paragraph::new("")
+        // Log  
+        //self.log.push(Line::from(">This is a very long log message that should wrap".to_string().green()));
+        let log = Paragraph::new(self.log.clone())
             .style(Style::default().fg(Color::Yellow))
-            .block(Block::default().borders(Borders::ALL).title("Log"));
+            .block(Block::default().borders(Borders::ALL).title("Log"))
+            .scroll((self.log_scroll as u16, 0))
+            .wrap(Wrap {trim: true});
+        
         frame.render_widget(log, log_area);
+
+        // Scrollbar Log
+        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(Some("↑"))
+            .end_symbol(Some("↓"));
+        let mut scrollbar_state = ScrollbarState::new(self.log.len()).position(self.log_scroll);
+        frame.render_stateful_widget(scrollbar, log_area.inner(Margin {vertical: 1, horizontal: 0,}), &mut scrollbar_state);
+
     }
 
     fn render_player(&self, frame: &mut Frame, box_to_render: Rect, player: &String, hand_size: usize) {

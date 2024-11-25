@@ -158,7 +158,7 @@ fn main() -> Result<()> {
     let args = Args::parse();
     color_eyre::install()?;
     setup_tracing(args.jaeger);
-    run()
+    run_tui()
 }
 
 
