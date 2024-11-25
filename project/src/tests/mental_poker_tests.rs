@@ -110,12 +110,11 @@ mod tests {
         let peers = setup();
         let mut cards: HashSet<Card> = HashSet::new();
 
-        for p in peers.clone() {
-            for card_index in p.own_hand {
-                let ser_card = &p.enc_cards[card_index];
-                let card = MentalPoker::card_de_serialize(&mut ser_card.clone()).expect("could not de-ser");
+        for mut p in peers.clone() {
+            let cards_peer = &p.return_hand();
+            for card in cards_peer {
                 assert!(!cards.contains(&card));
-                cards.insert(card);
+                cards.insert(card.clone());
             }
         }
         assert!(cards.len() == peers[0].card_list.len());
@@ -127,11 +126,8 @@ mod tests {
     #[tokio::test]
     async fn cards_can_revealed() {
         let mut peers = setup();
-        let card_index_3 = peers[0].own_hand[3];
-        let card_index_7 = peers[0].own_hand[7];
-        let message1 = peers[0].check_card(vec![card_index_3,card_index_7]);
-        let message2 = peers[2].check_card(vec![card_index_3,card_index_7]);
-
+        let message1 = peers[0].reveal_all_cards();
+        let message2 = peers[2].reveal_all_cards();
         match message1 {
             Message::MentalPokerMsg(m) => {
                 match m {
@@ -167,6 +163,28 @@ mod tests {
                 }
             }
             _ => panic!()
+        }
+    }
+
+    #[tokio::test]
+    async fn hand_sizes_test() {
+        let peers = setup();
+        for p in peers {
+            for (id, amount) in p.hand_sizes {
+                if id == "peer1".to_string() {
+                    assert_eq!(19, amount);
+                } else {
+                    assert_eq!(18, amount);
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn final_count_check() {
+        let peers = setup();
+        for p in peers {
+            assert!(p.is_done())
         }
     }
 

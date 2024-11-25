@@ -18,6 +18,8 @@ use ratatui::widgets::{Block, Row, Table, Paragraph, Borders};
 use ratatui::prelude::*;
 use strum::IntoEnumIterator;
 use tui_input::{Input, InputRequest, StateChanged};
+use std::str::FromStr;
+use tokio::sync::oneshot;
 
 mod game;
 mod game_elements;
@@ -73,43 +75,80 @@ fn setup_tracing(enable_jaeger: bool) {
     if enable_jaeger {
         sub.with(tracing_opentelemetry::layer().with_tracer(tracer))
             .init();
-    } else {
-        sub.init();
     }
+}
+
+fn input<T: FromStr>() -> Result<T, <T as FromStr>::Err> {
+    let mut input: String = String::with_capacity(64); 
+
+    std::io::stdin()
+    .read_line(&mut input)
+    .expect("Input could not be read");
+
+    input.parse()
+}
+
+#[tokio::main]
+async fn run_tui() -> Result<()> {
+    let terminal = ratatui::init();
+    let mut game = game::Game::new(vec!["Stacy".to_string(),"Adam".to_string()],"Adam".to_string()); //,"Konrad".to_string() 
+    game.deal_hands(vec![4,7,3]);
+    let new_game = Arc::new(game);
+    App::new(new_game).run(terminal).await?;
+    ratatui::restore();
+    Ok(())
 }
 
 #[tokio::main]
 async fn run() -> Result<()> {
+    let peer = Arc::new(Peer::new(0, None));
+    peer.clone().start().await?;
+
+    println!("Own ID: {}. Listening on {}", peer.id, peer.get_listen_addr().await);
+    let game_arc = loop {
+        let input: String = input()?;
+        let args = input.split(' ').map(|s| s.trim()).collect::<Vec<&str>>();
+        let pc = peer.clone();
+        println!("{:?}", args);
+        match args.as_slice() {
+            ["connect", ip, port] => {
+                let port = port.parse::<u16>().expect("Port must be a number");
+                let other_id = pc.connect(ip, port).await?;
+
+                let plm = Message::GetPeerList(pc.id.clone());
+                pc.send(plm, &other_id).await?;
+            }
+            ["connect", port] => {
+                let port = port.parse::<u16>().expect("Port must be a number");
+                let other_id = pc.connect("127.0.0.1", port).await?;
+
+                let plm = Message::GetPeerList(pc.id.clone());
+                pc.send(plm, &other_id).await?;
+            }
+            ["announce"] => {
+                let pcc = pc.clone();
+                pcc.announce_game().await?;
+                let (tx, rx) = oneshot::channel::<Arc<game::Game>>();
+                pc.set_game_start_oneshot(tx).await;
+                break rx.await?;
+            }
+            ["ready", id] => {
+                let msg = Message::Ready(pc.id.clone());
+                let (tx, rx) = oneshot::channel::<Arc<game::Game>>();
+                pc.set_game_start_oneshot(tx).await;
+                pc.send(msg, &id.to_string()).await?;
+                println!("Sent ready message. Waiting for game to start...");
+                break rx.await?;
+            }
+            _ => panic!("Invalid command")
+        }
+    };
+
     let terminal = ratatui::init();
-    App::new().run(terminal).await?;
+    App::new(game_arc).run(terminal).await?;
     ratatui::restore();
 
-    // use test_util::*;
-    //
-    // let peers = create_peers(30);
-    // start_peers(&peers).await;
-    //
-    // let p0_addr = peers[0].get_listen_addr().await;
-    // let p0_id = peers[0].id.clone();
-    // for p in peers.iter().skip(1) {
-    //     peer_connect(p, p0_addr.port()).await;
-    // }
-    //
-    // tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-    //
-    // for p in peers.iter().skip(1) {
-    //     verify_connected(&[peers[0].clone(), p.clone()]).await;
-    //
-    //     let msg = Message::GetPeerList(p.id.clone());
-    //     p.send(msg, &p0_id)
-    //         .await
-    //         .expect("Could not send GetPeerList");
-    // }
-    //
-    // tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-    //
-    // verify_connected(&peers).await;
-
+    // run_tui().await?;
     Ok(())
 }
 

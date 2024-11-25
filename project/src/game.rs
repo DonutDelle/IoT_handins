@@ -26,6 +26,8 @@ pub struct Game {
 
 impl Game {
     pub fn new(players: Vec<PeerID>, id: PeerID) -> Game{
+        println!("Creating game with players: {:?}", players);
+        let hand_sizes = vec![0; players.len()];
         Game { 
             id,
             current_player: players[0].clone(),
@@ -33,7 +35,7 @@ impl Game {
             players,
             deck: Vec::new(), 
             card_pile: Vec::new(),
-            player_hand_sizes: Vec::new(),
+            player_hand_sizes: hand_sizes,
             turn: 0,  
             passes_in_a_row: 0,
             direction: 1,
@@ -58,10 +60,12 @@ impl Game {
         };
     }
 
-    pub fn deal_hands(&mut self, cards: Vec<usize>) { // Insert player many numbers in player_hand_sizes field
-        self.player_hand_sizes = cards;
-        
-        // Set hands for players (need Kristian)
+    pub fn set_own_hand(&mut self, own_hand: Vec<Card>) {
+        self.hand = own_hand;
+    }
+
+    pub fn deal_hands(&mut self, hand_sizes: Vec<usize>) { // Insert player many numbers in player_hand_sizes field
+        self.player_hand_sizes = hand_sizes;
     }
 
     pub fn get_winner(&self) -> Option<PeerID> {

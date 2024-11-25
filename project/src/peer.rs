@@ -29,6 +29,8 @@ pub struct Peer {
 
     pub game_rx: Mutex<Receiver<MentalPokerMessage>>,
     pub game_tx: Mutex<Sender<MentalPokerMessage>>,
+
+    pub game_start_oneshot: Mutex<Option<tokio::sync::oneshot::Sender<Arc<Game>>>>
 }
 
 impl Peer {
@@ -46,7 +48,7 @@ impl Peer {
         let id: PeerID = if let Some(n) = name {
             n.to_string()
         } else {
-            Uuid::new_v4().to_string()
+            Uuid::new_v4().to_string().split('-').next().unwrap().to_string()
         };
 
         let listen_addr = SocketAddr::new("127.0.0.1".parse().unwrap(), listen_port);
@@ -58,9 +60,16 @@ impl Peer {
             listen_addr: Mutex::new(listen_addr),
             ready_peers: Mutex::new(None),
             game_rx: Mutex::new(game_rx),
-            game_tx: Mutex::new(game_tx)
+            game_tx: Mutex::new(game_tx),
+            game_start_oneshot: Mutex::new(None)
         }
     }
+
+    #[instrument(skip_all, fields(id = %self.id))]
+    pub async fn set_game_start_oneshot(&self, tx: tokio::sync::oneshot::Sender<Arc<Game>>) {
+        *self.game_start_oneshot.lock().await = Some(tx);
+    }
+
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn get_socket_map_keys(&self) -> Vec<PeerID> {
@@ -94,12 +103,12 @@ impl Peer {
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn connect(&self, ip: &str, port: u16) -> Result<()> {
+    pub async fn connect(&self, ip: &str, port: u16) -> Result<PeerID> {
         let addr = SocketAddr::new(ip.parse()?, port);
         let mut sh = self.socket_handler.lock().await;
         let pid = sh.connect(&addr, &self.get_listen_addr().await).await?;
-        self.peer_set.lock().await.insert(pid);
-        Ok(())
+        self.peer_set.lock().await.insert(pid.clone());
+        Ok(pid)
     }
 
     
@@ -110,6 +119,9 @@ impl Peer {
 
     pub async fn send_many(&self, msg: Message, dsts: &[PeerID]) -> Result<()> {
         for dst in dsts.iter() {
+            if dst == &self.id {
+                continue;
+            }
             self.send(msg.clone(), dst).await?;
         }
         Ok(())
@@ -179,11 +191,13 @@ impl Peer {
                 }
             }
             Message::AnnounceGame(host) => {
-                info!("Received game announcement from host: {}. Autojoining...", host);
-                let msg = Message::Ready(self.id.clone());
-                self.send(msg, &host).await?;
+                info!("Received game announcement from host: {}", host);
+                println!("Received game announcement from host: {}", host);
+                // let msg = Message::Ready(self.id.clone());
+                // self.send(msg, &host).await?;
             }
             Message::InitializeGame(dealer, participants, jokers) => {
+                println!("Received game initialization message from {}", dealer);
                 let s = self.clone();
                 tokio::spawn(async move {
                     let _ = s.game_handler(dealer, participants, jokers).await;
@@ -207,42 +221,110 @@ impl Peer {
         drop(lock);
 
         info!("Announced game. Waiting for players to join.");
-        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await; 
+        println!("Announced game. Waiting for players to join.");
+        tokio::time::sleep(tokio::time::Duration::from_secs(10)).await; 
 
         let lock = self.ready_peers.lock().await;
-        let participants = lock.clone().expect("No participant set. Should not happen");
+        let mut participants = lock.clone().expect("No participant set. Should not happen");
         drop(lock);
 
         if participants.is_empty() {
             warn!("No participants joined the game. Cancelling game.");
+            println!("No participants joined the game. Cancelling game.");
             self.ready_peers.lock().await.take();
             return Ok(());
         } else {
             info!("All participants joined the game. Starting game...");
+            println!("All participants joined the game. Starting game...");
+            participants.insert(self.id.clone());
             let participants: Vec<PeerID> = participants.into_iter().collect();
             let msg = Message::InitializeGame(self.id.clone(), participants.clone(), 3);
             self.send_many(msg, &participants).await?;
+            let s = self.clone();
+            tokio::spawn(async move {
+                let _ = s.game_handler(self.id.clone(), participants, 3).await;
+            });
         }
 
         Ok(())
     }
 
+    async fn initial_shuffle(&self, firstPeer: &mut MentalPoker) {
+        let message = firstPeer.initial_shuffle();
+        let next = firstPeer.get_next_peer();
+        self.send(message, &next).await;
+    }
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn game_handler(self: Arc<Self>, dealer: PeerID, players: Vec<PeerID>, jokers: usize) -> Result<()> {
         let mut rx = self.game_rx.lock().await;
         let mut mp = MentalPoker::new(jokers, self.id.clone(), players.clone());
-        let mut game = Game::new(players.clone(), self.id.clone());
+        let game = Arc::new(Game::new(players.clone(), self.id.clone()));
 
-        let terminal = ratatui::init();
-        // let mut app = App::new(&game);
+        let mut gso_lock = self.game_start_oneshot.lock().await;
+        if let Some(gso) = gso_lock.take() {
+            gso.send(game.clone()).expect("Could not send game to oneshot");
+        } else {
+            warn!("Game start oneshot was not set");
+        }
+
+        if mp.id == mp.peer_chain[0] {
+            self.initial_shuffle(&mut mp).await;
+        }
+
+        // let terminal = ratatui::init();
+        // let mut app = App::new(game.clone());
         // tokio::spawn(async move {
-        //     let _ = app.run(terminal, &game).await;
+        //     let _ = app.run(terminal).await;
         // });
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
             match msg {
+                MentalPokerMessage::Step1Shuffle(deck) => {
+                    let message = 
+                        if mp.id == mp.peer_chain[0] {
+                            mp.step_2_shuffle(&deck)
+                        } else {
+                            mp.step_1_shuffle(&deck)
+                        };
+                    self.send(message, &mp.get_next_peer()).await?;
+                }
+                MentalPokerMessage::Step2Shuffle(deck) => {
+                    let message = mp.step_2_shuffle(&deck);
+                    if mp.id == mp.peer_chain[mp.peer_chain.len() - 1] {
+                        let messages = mp.deal_cards();
+                        for m in messages {
+                            match m {
+                                Message::MentalPokerMsg(MentalPokerMessage::DealCards(ref id, _, _, _)) => {
+                                    self.send(m.clone(), id).await?;
+                                }
+                                _ => panic!("could not deal cards")
+                            }
+                        }
+                    } else {
+                        self.send(message, &mp.get_next_peer()).await?;
+                    }
+                }
+                MentalPokerMessage::DealCards(ref id, keys, enc_cards, deals) => {
+                    let messages =  mp.recieve_shuffled_deck(&keys, &enc_cards, &deals);
+                    for m in messages {
+                        match m {
+                            Message::MentalPokerMsg(MentalPokerMessage::SendRespectiveCardKeys(ref id, _)) => {
+                                self.send(m.clone(), id).await?;
+                            }
+                            _ => panic!("could not handle recieved cards")
+                        } 
+                    }
+                }
+                MentalPokerMessage::SendRespectiveCardKeys(_, keys) => {
+                    mp.recieve_keys(&keys);
+                }
+                MentalPokerMessage::RevealCards(ls) => {
+                    for (k,i) in ls {
+                        mp.receive_private_card(&k, &i);
+                    }
+                }
                 _ => {
                     error!("Unknown message type: {:?}", msg)
                 }      
