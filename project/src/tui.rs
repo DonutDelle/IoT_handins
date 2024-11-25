@@ -43,7 +43,7 @@ pub struct App<'a> {
     log_scroll: usize,
 }
 
-impl App {
+impl App<'_> {
     pub fn new(game: Arc<Mutex<Game>>) -> Self {
         // let mut rng = rand::thread_rng();
         // let players = vec!["Alice".into(), "Bob".into(), "Charlie".into(), "David".into(), "Eve".into(), "Frank".into(), "Grace".into()];
@@ -205,6 +205,8 @@ impl App {
                     return
                 } 
 
+                let game_lock = self.game.lock().await;
+
                 match input[0] {
                     "play" => {
                         let pure_numbers = input[1..].iter().map(|i| if !i.to_string().parse::<usize>().is_ok() {return false} else {true}).all(|i| i);
@@ -214,22 +216,22 @@ impl App {
                         }
                         let play: Vec<Card> = input[1..].iter().map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
 
-                        let next_move = if self.game.current_player != self.game.id {
-                            Move::BreakIn(self.game.id.clone(), play)
+                        let next_move = if game_lock.current_player != game_lock.id {
+                            Move::BreakIn(game_lock.id.clone(), play)
                         } else if play.len() == 1 {
                             match &play[0] {
-                                Card::Card(_, Rank::Ten) => Move::BoardClear(self.game.id.clone(), play[0].clone()),
-                                Card::Joker(_) => Move::BoardClear(self.game.id.clone(), play[0].clone()),
-                                Card::Card(_,_) => Move::PlayCards(self.game.id.clone(), play),                                
+                                Card::Card(_, Rank::Ten) => Move::BoardClear(game_lock.id.clone(), play[0].clone()),
+                                Card::Joker(_) => Move::BoardClear(game_lock.id.clone(), play[0].clone()),
+                                Card::Card(_,_) => Move::PlayCards(game_lock.id.clone(), play),                                
                             }
                         } else {
-                            Move::PlayCards(self.game.id.clone(), play)
+                            Move::PlayCards(game_lock.id.clone(), play)
                         };
 
-                        let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.game.id.clone(), next_move));
+                        let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(game_lock.id.clone(), next_move));
                         }
                         "pass" => {
-                            let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.game.id.clone(), Move::Pass(self.game.id.clone())));
+                            let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(game_lock.id.clone(), Move::Pass(game_lock.id.clone())));
                         },
                         _ => ()
                     }
