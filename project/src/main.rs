@@ -41,6 +41,9 @@ mod tui;
 struct Args {
     #[arg(short, long)]
     jaeger: bool,
+
+    #[arg(short, long)]
+    tui_only: bool,
 }
 
 fn setup_tracing(enable_jaeger: bool) {
@@ -89,65 +92,65 @@ fn input<T: FromStr>() -> Result<T, <T as FromStr>::Err> {
     input.parse()
 }
 
-#[tokio::main]
-async fn run_tui() -> Result<()> {
-    let terminal = ratatui::init();
-    let mut game = game::Game::new(vec!["Stacy".to_string(),"Adam".to_string()],"Adam".to_string()); //,"Konrad".to_string() 
-    game.deal_hands(vec![4,7,3]);
-    let new_game = Arc::new(Mutex::new(game));
-    App::new(new_game).run(terminal).await?;
-    ratatui::restore();
-    Ok(())
-}
+// #[tokio::main]
+// async fn run_tui() -> Result<()> {
+//     let terminal = ratatui::init();
+//     let mut game = game::Game::new(vec!["Stacy".to_string(),"Adam".to_string()],"Adam".to_string()); //,"Konrad".to_string() 
+//     game.deal_hands(vec![4,7,3]);
+//     let new_game = Arc::new(Mutex::new(game));
+//     App::new(new_game).run(terminal).await?;
+//     ratatui::restore();
+//     Ok(())
+// }
 
 #[tokio::main]
 async fn run() -> Result<()> {
-    let peer = Arc::new(Peer::new(0, None));
+    let peer = Arc::new(Peer::new(0, None).await);
     peer.clone().start().await?;
 
-    println!("Own ID: {}. Listening on {}", peer.id, peer.get_listen_addr().await);
-    let game_arc = loop {
-        let input: String = input()?;
-        let args = input.split(' ').map(|s| s.trim()).collect::<Vec<&str>>();
-        let pc = peer.clone();
-        println!("{:?}", args);
-        match args.as_slice() {
-            ["connect", ip, port] => {
-                let port = port.parse::<u16>().expect("Port must be a number");
-                let other_id = pc.connect(ip, port).await?;
+    // println!("Own ID: {}. Listening on {}", peer.id, peer.get_listen_addr().await);
+    // let game_arc = loop {
+    //     let input: String = input()?;
+    //     let args = input.split(' ').map(|s| s.trim()).collect::<Vec<&str>>();
+    //     let pc = peer.clone();
+    //     println!("{:?}", args);
+    //     match args.as_slice() {
+    //         ["connect", ip, port] => {
+    //             let port = port.parse::<u16>().expect("Port must be a number");
+    //             let other_id = pc.connect(ip, port).await?;
 
-                let plm = Message::GetPeerList(pc.id.clone());
-                pc.send(plm, &other_id).await?;
-            }
-            ["connect", port] => {
-                let port = port.parse::<u16>().expect("Port must be a number");
-                let other_id = pc.connect("127.0.0.1", port).await?;
+    //             let plm = Message::GetPeerList(pc.id.clone());
+    //             pc.send(plm, &other_id).await?;
+    //         }
+    //         ["connect", port] => {
+    //             let port = port.parse::<u16>().expect("Port must be a number");
+    //             let other_id = pc.connect("127.0.0.1", port).await?;
 
-                let plm = Message::GetPeerList(pc.id.clone());
-                pc.send(plm, &other_id).await?;
-            }
-            ["announce"] => {
-                let pcc = pc.clone();
-                pcc.announce_game().await?;
-                let (tx, rx) = oneshot::channel::<Arc<Mutex<game::Game>>>();
-                pc.set_game_start_oneshot(tx).await;
-                break rx.await?;
-            }
-            ["ready", id] => {
-                let msg = Message::Ready(pc.id.clone());
-                let (tx, rx) = oneshot::channel::<Arc<Mutex<game::Game>>>();
-                pc.set_game_start_oneshot(tx).await;
-                pc.send(msg, &id.to_string()).await?;
-                println!("Sent ready message. Waiting for game to start...");
-                break rx.await?;
-            }
-            _ => panic!("Invalid command")
-        }
-    };
+    //             let plm = Message::GetPeerList(pc.id.clone());
+    //             pc.send(plm, &other_id).await?;
+    //         }
+    //         ["announce"] => {
+    //             let pcc = pc.clone();
+    //             pcc.announce_game().await?;
+    //             let (tx, rx) = oneshot::channel::<Arc<Mutex<game::Game>>>();
+    //             pc.set_game_start_oneshot(tx).await;
+    //             break rx.await?;
+    //         }
+    //         ["ready", id] => {
+    //             let msg = Message::Ready(pc.id.clone());
+    //             let (tx, rx) = oneshot::channel::<Arc<Mutex<game::Game>>>();
+    //             pc.set_game_start_oneshot(tx).await;
+    //             pc.send(msg, &id.to_string()).await?;
+    //             println!("Sent ready message. Waiting for game to start...");
+    //             break rx.await?;
+    //         }
+    //         _ => panic!("Invalid command")
+    //     }
+    // };
 
-    let terminal = ratatui::init();
-    App::new(game_arc).run(terminal).await?;
-    ratatui::restore();
+    // let terminal = ratatui::init();
+    // App::new(game_arc).run(terminal).await?;
+    // ratatui::restore();
 
     // run_tui().await?;
     Ok(())
@@ -159,7 +162,12 @@ fn main() -> Result<()> {
     let args = Args::parse();
     color_eyre::install()?;
     setup_tracing(args.jaeger);
-    run_tui()
+    // if args.tui_only {
+    //     run_tui()
+    // } else {
+    //     run()
+    // }
+    run()
 }
 
 

@@ -12,7 +12,8 @@ use rand::{thread_rng, Rng};
 use core::panic;
 use std::f64::*;
 use std::sync::Arc;
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::{sync::{Mutex, MutexGuard}};
+use tokio::sync::mpsc::{Sender, Receiver};
 
 use crate::messages::*;
 use crate::game_elements::*;
@@ -33,37 +34,38 @@ fn all_cards(jokers: usize) -> Vec<Card> {
     card_list
 }
 
-pub struct App<'a> {
+#[derive(Debug)]
+pub struct App {
     // Current value of the input field
     game: Arc<Mutex<Game>>,
     input: Input,
     should_quit: bool,
     frame_counter: usize,
-    log: Vec<Line<'a>>,
+    pub log: Vec<String>,
     log_scroll: usize,
+    command_tx: Sender<String>,
+    log_rx: Receiver<String>,
 }
 
-impl App<'_> {
-    pub fn new(game: Arc<Mutex<Game>>) -> Self {
+impl App {
+    pub fn new(game: Arc<Mutex<Game>>, tx: Sender<String>, rx: Receiver<String>) -> Self {
         // let mut rng = rand::thread_rng();
         // let players = vec!["Alice".into(), "Bob".into(), "Charlie".into(), "David".into(), "Eve".into(), "Frank".into(), "Grace".into()];
         // let hand_sizes: Vec<usize> = (0..players.len()).map(|_| rng.gen_range(10..20)).collect();
-        let mut log: Vec<Line<>> = vec![];
-        for i in 1..20 {
-            log.push(Line::from(format!("This is a log message {}", i)));
-        }
+        // let mut log: Vec<Line<>> = vec![];
+        // for i in 1..20 {
+        //     log.push(Line::from(format!("This is a log message {}", i)));
+        // }
         Self {
             game,
             input: "".into(),
             should_quit: false,
             frame_counter: 0,
-            log,
+            log: vec![],
             log_scroll: 0,
+            command_tx: tx,
+            log_rx: rx,
         }
-    }
-
-    pub fn add_log(&mut self, msg: String) {
-        self.log.push(Line::from(msg));
     }
 
     fn create_player_list(&self, game_lock: &MutexGuard<'_, Game>) -> (Vec<String>,Vec<usize>) {
@@ -197,52 +199,15 @@ impl App<'_> {
                 let query = self.input.value().to_string();
                 let req = InputRequest::DeleteLine;
                 let _resp = self.input.handle(req);
-                //let _play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
-                
-                let input = query.split(' ').collect::<Vec<&str>>();
-
-                if input.len() == 0 {
-                    return
-                } 
-
-                let game_lock = self.game.lock().await;
-
-                match input[0] {
-                    "play" => {
-                        let pure_numbers = input[1..].iter().map(|i| if !i.to_string().parse::<usize>().is_ok() {return false} else {true}).all(|i| i);
-                        if !pure_numbers {
-                            self.log.push(Line::from(">Invalid play".to_string().red()));
-                            return
-                        }
-                        let play: Vec<Card> = input[1..].iter().map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
-
-                        let next_move = if game_lock.current_player != game_lock.id {
-                            Move::BreakIn(game_lock.id.clone(), play)
-                        } else if play.len() == 1 {
-                            match &play[0] {
-                                Card::Card(_, Rank::Ten) => Move::BoardClear(game_lock.id.clone(), play[0].clone()),
-                                Card::Joker(_) => Move::BoardClear(game_lock.id.clone(), play[0].clone()),
-                                Card::Card(_,_) => Move::PlayCards(game_lock.id.clone(), play),                                
-                            }
-                        } else {
-                            Move::PlayCards(game_lock.id.clone(), play)
-                        };
-
-                        let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(game_lock.id.clone(), next_move));
-                        }
-                        "pass" => {
-                            let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(game_lock.id.clone(), Move::Pass(game_lock.id.clone())));
-                        },
-                        _ => ()
-                    }
+                //let _play: Vec<Card> = query.split(' ').filter(|i| (i.to_string()).parse::<usize>().is_ok()).map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();  
+                // let input = query.split(' ').collect::<Vec<&str>>();
+                self.command_tx.send(query).await.expect("Failed to send query");
                 }
 
                 // todo!("Perform card play query");
             _ => ()
         }
     }
-        
-    
 
     pub async fn run(&mut self, mut terminal: DefaultTerminal) -> Result<()> {
         let mut reader = event::EventStream::new();
@@ -252,6 +217,10 @@ impl App<'_> {
             if self.should_quit {
                 return Ok(());
             }
+            let mut buffer: Vec<String> = Vec::with_capacity(32);
+            let _ = self.log_rx.recv_many(&mut buffer, 32).await;
+            self.log.extend(buffer);
+            
             let game_lock = self.game.lock().await;
             terminal.draw(|frame| {
                 self.draw(frame, &game_lock)
@@ -408,7 +377,8 @@ impl App<'_> {
 
         // Log  
         //self.log.push(Line::from(">This is a very long log message that should wrap".to_string().green()));
-        let log = Paragraph::new(self.log.clone())
+        let lines: Vec<Line<'_>> = self.log.iter().map(|l| Line::from(l.clone())).collect();
+        let log = Paragraph::new(lines)
             .style(Style::default().fg(Color::Yellow))
             .block(Block::default().borders(Borders::ALL).title("Log"))
             .scroll((self.log_scroll as u16, 0))

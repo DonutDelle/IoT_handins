@@ -8,6 +8,8 @@ use tracing::{error, warn, info, instrument, debug};
 use uuid::Uuid;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::{Receiver, Sender};
+use ratatui::text::Line;
+use ratatui::style::*;
 
 use crate::mental_poker::{self, MentalPoker};
 use crate::messages::*;
@@ -30,11 +32,17 @@ pub struct Peer {
     pub game_rx: Mutex<Receiver<MentalPokerMessage>>,
     pub game_tx: Mutex<Sender<MentalPokerMessage>>,
 
+    pub log_tx: Mutex<Sender<String>>,
+
+    pub command_rx: Mutex<Receiver<String>>,
+
+    pub tui: Mutex<App>,
+
     pub game_start_oneshot: Mutex<Option<tokio::sync::oneshot::Sender<Arc<Mutex<Game>>>>>
 }
 
 impl Peer {
-    pub fn new(listen_port: u16, name: Option<&str>) -> Peer {
+    pub async fn new(listen_port: u16, name: Option<&str>) -> Peer {
         let (
             tx, 
             rx
@@ -44,6 +52,16 @@ impl Peer {
             game_tx,
             game_rx
         ) = mpsc::channel(32);
+
+        let (
+            command_tx,
+            command_rx
+        ) = mpsc::channel(32);
+
+        let (
+            log_tx,
+            log_rx
+        ) = mpsc::channel(32);
         
         let id: PeerID = if let Some(n) = name {
             n.to_string()
@@ -52,6 +70,12 @@ impl Peer {
         };
 
         let listen_addr = SocketAddr::new("127.0.0.1".parse().unwrap(), listen_port);
+
+        let dummy_game = Arc::new(Mutex::new(Game::new(vec![id.clone()], id.clone())));
+        dummy_game.lock().await.deal_hands(vec![0]);
+
+        let tui = App::new(dummy_game.clone(), command_tx, log_rx);
+
         Peer {
             peer_set: Mutex::new(HashSet::new()),
             id: id.clone(),
@@ -61,7 +85,11 @@ impl Peer {
             ready_peers: Mutex::new(None),
             game_rx: Mutex::new(game_rx),
             game_tx: Mutex::new(game_tx),
-            game_start_oneshot: Mutex::new(None)
+            command_rx: Mutex::new(command_rx),
+            log_tx: Mutex::new(log_tx),
+            game_start_oneshot: Mutex::new(None),
+            tui: Mutex::new(tui)
+
         }
     }
 
@@ -95,9 +123,15 @@ impl Peer {
                     .listen(&self.get_listen_addr().await).await?;
 
         *self.listen_addr.lock().await = addr;
+
+        let sc = self.clone();
         tokio::spawn(async move {
-            self.handle_channel().await
+            sc.handle_channel().await
         });
+        
+        let terminal = ratatui::init();
+        self.tui.lock().await.run(terminal).await?;
+        ratatui::restore();
         
         Ok(())
     }
@@ -338,6 +372,85 @@ impl Peer {
         let hand_sizes: Vec<usize> = hand_sizes.into_iter().map(|(_id, size)| size).collect();
         game.lock().await.deal_hands(hand_sizes);
 
-        Ok(())
+        let sc = self.clone();
+        let gc = game.clone();
+        tokio::spawn(async move {
+            loop {
+                let cmd = sc.clone().command_rx.lock().await.recv().await.expect("Could not receive command");
+                sc.clone().handle_command(gc.clone(), cmd).await;
+            }
+        });
+
+        loop {
+            let msg = rx.recv().await.expect("Could not receive message");
+            match msg {
+                MentalPokerMessage::GameMove(mover, next_move) => {
+                    game.lock().await.make_move(&next_move);
+                }
+                _ => ()
+            }
+        }
+    }
+
+    async fn handle_command(self: Arc<Self>, game: Arc<Mutex<Game>>, query: String) -> Result<()>{
+        let cmd = query.split(' ').collect::<Vec<&str>>();
+
+        if cmd.len() == 0 {
+            return Ok(())
+        } 
+
+        let mut game_lock = game.lock().await;
+
+        match cmd[0] {
+            "play" => {
+                let pure_numbers = cmd[1..].iter().map(|i| if !i.to_string().parse::<usize>().is_ok() {return false} else {true}).all(|i| i);
+                if !pure_numbers {
+                    self.log_tx.lock().await.send(">Invalid play".red().to_string()).await?;
+                    return Ok(())
+                }
+                let play: Vec<Card> = cmd[1..].iter().map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
+
+                let next_move = if game_lock.current_player != self.id {
+                    Move::BreakIn(self.id.clone(), play)
+                } else if play.len() == 1 {
+                    match &play[0] {
+                        Card::Card(_, Rank::Ten) => Move::BoardClear(self.id.clone(), play[0].clone()),
+                        Card::Joker(_) => Move::BoardClear(self.id.clone(), play[0].clone()),
+                        Card::Card(_,_) => Move::PlayCards(self.id.clone(), play),                                
+                    }
+                } else {
+                    Move::PlayCards(game_lock.id.clone(), play)
+
+                };
+                game_lock.make_move(&next_move);
+                let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.id.clone(), next_move));
+                // Send game move
+                Ok(())
+            }
+            "pass" => {
+                game_lock.make_move(&Move::Pass(self.id.clone()));
+                let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.id.clone(), Move::Pass(self.id.clone())));
+                // Send game move
+                Ok(())
+            }
+            "connect" => {
+                if cmd.len() != 2 {
+                    self.log_tx.lock().await.send(">Invalid connect command".red().to_string()).await?;
+                    return Ok(())
+                }
+                let msg = Message::Connect(game_lock.id.clone(), SocketAddr::new(cmd[1].parse()?, cmd[2].parse()?));
+                // Connect
+                Ok(())
+            }
+            "announce" => {
+                let msg = Message::AnnounceGame(game_lock.id.clone());
+                // Announce game
+                Ok(())
+            }
+            _ => {
+                self.log_tx.lock().await.send(">Unknown command".red().to_string()).await?;
+                Ok(())
+            }
+        }
     }
 }

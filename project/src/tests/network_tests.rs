@@ -6,7 +6,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_2_peer_setup() {
-        let peers = create_peers(2);
+        let peers = create_peers(2).await;
         start_peers(&peers).await;
 
         let p2_addr = peers[1].get_listen_addr().await;
@@ -20,7 +20,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_peerlist_3_peers() {
-        let peers = create_peers(3);
+        let peers = create_peers(3).await;
         start_peers(&peers).await;
 
         let p0_id = peers[0].id.clone();
@@ -46,7 +46,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_peerlist_10_peers() {
-        let peers = create_peers(10);
+        let peers = create_peers(10).await;
         start_peers(&peers).await;
 
         let p0_addr = peers[0].get_listen_addr().await;
