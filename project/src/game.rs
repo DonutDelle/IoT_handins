@@ -76,6 +76,8 @@ impl Game {
         if !self.is_move_valid(next_move) {
             return Err(eyre!("Move is not valid"));
         }
+
+        let mut to_remove: Vec<Card> = vec![];
         match next_move {
             Move::Pass(_) => {
                 self.passes_in_a_row += 1;
@@ -88,6 +90,9 @@ impl Game {
             Move::BreakIn(mover, cards) => {
                 self.subtract_hand_cards(mover.clone(), cards.len());
                 self.setup_for_new_game(mover.clone(), None);
+                if *mover == self.id {
+                    let new_hand: Vec<Card> = self.hand.clone().into_iter().filter(|c| !cards.contains(c)).collect();
+                }
             }
             Move::BoardClear(mover, _card) => {
                 self.subtract_hand_cards(mover.clone(), 1);

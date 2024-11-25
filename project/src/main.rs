@@ -20,6 +20,7 @@ use strum::IntoEnumIterator;
 use tui_input::{Input, InputRequest, StateChanged};
 use std::str::FromStr;
 use tokio::sync::oneshot;
+use tokio::sync::Mutex;
 
 mod game;
 mod game_elements;
@@ -93,7 +94,7 @@ async fn run_tui() -> Result<()> {
     let terminal = ratatui::init();
     let mut game = game::Game::new(vec!["Stacy".to_string(),"Adam".to_string()],"Adam".to_string()); //,"Konrad".to_string() 
     game.deal_hands(vec![4,7,3]);
-    let new_game = Arc::new(game);
+    let new_game = Arc::new(Mutex::new(game));
     App::new(new_game).run(terminal).await?;
     ratatui::restore();
     Ok(())
@@ -128,13 +129,13 @@ async fn run() -> Result<()> {
             ["announce"] => {
                 let pcc = pc.clone();
                 pcc.announce_game().await?;
-                let (tx, rx) = oneshot::channel::<Arc<game::Game>>();
+                let (tx, rx) = oneshot::channel::<Arc<Mutex<game::Game>>>();
                 pc.set_game_start_oneshot(tx).await;
                 break rx.await?;
             }
             ["ready", id] => {
                 let msg = Message::Ready(pc.id.clone());
-                let (tx, rx) = oneshot::channel::<Arc<game::Game>>();
+                let (tx, rx) = oneshot::channel::<Arc<Mutex<game::Game>>>();
                 pc.set_game_start_oneshot(tx).await;
                 pc.send(msg, &id.to_string()).await?;
                 println!("Sent ready message. Waiting for game to start...");

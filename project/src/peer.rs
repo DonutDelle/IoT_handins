@@ -30,7 +30,7 @@ pub struct Peer {
     pub game_rx: Mutex<Receiver<MentalPokerMessage>>,
     pub game_tx: Mutex<Sender<MentalPokerMessage>>,
 
-    pub game_start_oneshot: Mutex<Option<tokio::sync::oneshot::Sender<Arc<Game>>>>
+    pub game_start_oneshot: Mutex<Option<tokio::sync::oneshot::Sender<Arc<Mutex<Game>>>>>
 }
 
 impl Peer {
@@ -66,7 +66,7 @@ impl Peer {
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn set_game_start_oneshot(&self, tx: tokio::sync::oneshot::Sender<Arc<Game>>) {
+    pub async fn set_game_start_oneshot(&self, tx: tokio::sync::oneshot::Sender<Arc<Mutex<Game>>>) {
         *self.game_start_oneshot.lock().await = Some(tx);
     }
 
@@ -237,7 +237,8 @@ impl Peer {
             info!("All participants joined the game. Starting game...");
             println!("All participants joined the game. Starting game...");
             participants.insert(self.id.clone());
-            let participants: Vec<PeerID> = participants.into_iter().collect();
+            let mut participants: Vec<PeerID> = participants.into_iter().collect();
+            participants.sort();
             let msg = Message::InitializeGame(self.id.clone(), participants.clone(), 3);
             self.send_many(msg, &participants).await?;
             let s = self.clone();
@@ -259,7 +260,7 @@ impl Peer {
     pub async fn game_handler(self: Arc<Self>, dealer: PeerID, players: Vec<PeerID>, jokers: usize) -> Result<()> {
         let mut rx = self.game_rx.lock().await;
         let mut mp = MentalPoker::new(jokers, self.id.clone(), players.clone());
-        let game = Arc::new(Game::new(players.clone(), self.id.clone()));
+        let game = Arc::new(Mutex::new(Game::new(players.clone(), self.id.clone())));
 
         let mut gso_lock = self.game_start_oneshot.lock().await;
         if let Some(gso) = gso_lock.take() {
@@ -272,11 +273,6 @@ impl Peer {
             self.initial_shuffle(&mut mp).await;
         }
 
-        // let terminal = ratatui::init();
-        // let mut app = App::new(game.clone());
-        // tokio::spawn(async move {
-        //     let _ = app.run(terminal).await;
-        // });
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
@@ -316,19 +312,32 @@ impl Peer {
                             _ => panic!("could not handle recieved cards")
                         } 
                     }
+                    if (mp.is_done()) {
+                        break;
+                    }
                 }
                 MentalPokerMessage::SendRespectiveCardKeys(_, keys) => {
                     mp.recieve_keys(&keys);
-                }
+                    if (mp.is_done()) {
+                        break;
+                    }
+                }/*
                 MentalPokerMessage::RevealCards(ls) => {
                     for (k,i) in ls {
                         mp.receive_private_card(&k, &i);
                     }
-                }
+                }*/
                 _ => {
                     error!("Unknown message type: {:?}", msg)
                 }      
             }
         }
+        game.lock().await.set_own_hand(mp.return_hand());
+        let mut hand_sizes = mp.hand_sizes;
+        hand_sizes.sort_by(|a,b| a.0.cmp(&b.0));
+        let hand_sizes: Vec<usize> = hand_sizes.into_iter().map(|(_id, size)| size).collect();
+        game.lock().await.deal_hands(hand_sizes);
+
+        Ok(())
     }
 }

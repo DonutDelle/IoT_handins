@@ -251,6 +251,7 @@ impl MentalPoker {
             let card = MentalPoker::card_de_serialize(&mut ser_card.clone()).expect("could not de-ser");
             cards.push(card);
         }
+        cards.sort();
         cards
     }
 

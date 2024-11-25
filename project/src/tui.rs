@@ -12,6 +12,7 @@ use rand::{thread_rng, Rng};
 use core::panic;
 use std::f64::*;
 use std::sync::Arc;
+use tokio::sync::{Mutex, MutexGuard};
 
 use crate::messages::*;
 use crate::game_elements::*;
@@ -34,7 +35,7 @@ fn all_cards(jokers: usize) -> Vec<Card> {
 
 pub struct App<'a> {
     // Current value of the input field
-    game: Arc<Game>,
+    game: Arc<Mutex<Game>>,
     input: Input,
     should_quit: bool,
     frame_counter: usize,
@@ -42,8 +43,8 @@ pub struct App<'a> {
     log_scroll: usize,
 }
 
-impl App<'_> {
-    pub fn new(game: Arc<Game>) -> Self {
+impl App {
+    pub fn new(game: Arc<Mutex<Game>>) -> Self {
         // let mut rng = rand::thread_rng();
         // let players = vec!["Alice".into(), "Bob".into(), "Charlie".into(), "David".into(), "Eve".into(), "Frank".into(), "Grace".into()];
         // let hand_sizes: Vec<usize> = (0..players.len()).map(|_| rng.gen_range(10..20)).collect();
@@ -65,10 +66,11 @@ impl App<'_> {
         self.log.push(Line::from(msg));
     }
 
-    fn create_player_list(&self) -> (Vec<String>,Vec<usize>) {
-        let my_index = self.game.players.iter().position(|p| p == &self.game.id).unwrap() + 1;
+    fn create_player_list(&self, game_lock: &MutexGuard<'_, Game>) -> (Vec<String>,Vec<usize>) {
+        // let game_lock = self.game.lock().await;
+        let my_index = game_lock.players.iter().position(|p| p == &game_lock.id).unwrap() + 1;
 
-        let p_len = self.game.players.len();
+        let p_len = game_lock.players.len();
 
         let top_players: usize = if p_len == 1 {
             0
@@ -94,15 +96,15 @@ impl App<'_> {
             f64::floor((p_len - 4) as f64 / 2_f64) as usize
         };
         let mut j = right_players;
-        let mut player_list: Vec<String> = self.game.players.iter().cycle().skip(my_index + left_players).take(top_players).map(|p| p.to_string()).collect();
-        let mut hand_sizes: Vec<usize> = self.game.player_hand_sizes.iter().cycle().skip(my_index + left_players).take(top_players).copied().collect();
+        let mut player_list: Vec<String> = game_lock.players.iter().cycle().skip(my_index + left_players).take(top_players).map(|p| p.to_string()).collect();
+        let mut hand_sizes: Vec<usize> = game_lock.player_hand_sizes.iter().cycle().skip(my_index + left_players).take(top_players).copied().collect();
         for i in (1..left_players+1).rev() {
-            player_list.extend(self.game.players.iter().cycle().skip(my_index + i - 1).take(1).map(|p| p.to_string()));
-            hand_sizes.extend(self.game.player_hand_sizes.iter().cycle().skip(my_index + i - 1).take(1).copied());
+            player_list.extend(game_lock.players.iter().cycle().skip(my_index + i - 1).take(1).map(|p| p.to_string()));
+            hand_sizes.extend(game_lock.player_hand_sizes.iter().cycle().skip(my_index + i - 1).take(1).copied());
             if j > 0 {
 
-                player_list.extend(self.game.players.iter().cycle().skip(my_index + left_players + top_players + right_players - j).take(1).map(|p| p.to_string()));
-                hand_sizes.extend(self.game.player_hand_sizes.iter().cycle().skip(my_index + left_players + top_players + right_players - j).take(1).copied());
+                player_list.extend(game_lock.players.iter().cycle().skip(my_index + left_players + top_players + right_players - j).take(1).map(|p| p.to_string()));
+                hand_sizes.extend(game_lock.player_hand_sizes.iter().cycle().skip(my_index + left_players + top_players + right_players - j).take(1).copied());
                 j -= 1;
             }
         }
@@ -111,15 +113,15 @@ impl App<'_> {
     } 
 
     /// Create a table with the given hand. Returns table along with minimum needed table height
-    fn create_table(&self, mut hand: Vec<Card>) -> (Table, usize) {
+    fn create_table(&self, hand: &Vec<Card>) -> Table {
         use Constraint::{Length, Fill};
 
-        hand.sort();
-        let max_len = hand.iter().map(|c| c.to_string().len()).max().unwrap();
+        let maybe_max_len = hand.iter().map(|c| c.to_string().len()).max();
+        let max_len = maybe_max_len.unwrap_or(0);
         
         // Order: spades, hearts, diamonds, clubs, jokers
         let mut grouped_cards: Vec<Vec<Card>> = vec![vec![], vec![], vec![], vec![], vec![]];
-        for c in hand.into_iter().rev() {
+        for c in hand.iter().rev() {
             let idx = match c {
                 Card::Card(Suit::Spades, _) => 0,
                 Card::Card(Suit::Hearts, _) => 1,
@@ -127,9 +129,8 @@ impl App<'_> {
                 Card::Card(Suit::Clubs, _) => 3,
                 Card::Joker(_) => 4,
             };
-            grouped_cards[idx].push(c);
+            grouped_cards[idx].push(c.clone());
         }
-        let min_height = grouped_cards.iter().map(|g| g.len()).max().unwrap();
         let mut row_vecs: Vec<Vec<String>> = vec![vec![]; max_len];
         while !grouped_cards.iter().all(|g| g.is_empty()) {
             for i in 0..max_len {
@@ -149,8 +150,7 @@ impl App<'_> {
             // .column_spacing(5)
             .block(Block::bordered().title("Your hand"));
 
-        let min_height = 15;
-        (table, min_height)
+        table
     }
 
     async fn handle_key_event(&mut self, event: KeyEvent) {
@@ -250,7 +250,11 @@ impl App<'_> {
             if self.should_quit {
                 return Ok(());
             }
-            terminal.draw(|frame| self.draw(frame))?;
+            let game_lock = self.game.lock().await;
+            terminal.draw(|frame| {
+                self.draw(frame, &game_lock)
+            })?;
+            drop(game_lock);
             let ev = tokio::select! {
                 maybe_event = reader.next().fuse() => {
                     if let Some(Ok(ev)) = maybe_event {
@@ -275,16 +279,15 @@ impl App<'_> {
         }
     }
 
-    fn draw(&mut self, frame: &mut Frame) {
-
+    fn draw(&self, frame: &mut Frame<'_>, game_lock: &MutexGuard<'_, Game>) {
         use Constraint::{Fill, Length, Min};
-        
-        let all_cards = all_cards(3);
-        let mut rng = rand::thread_rng();
-        let hand = all_cards.choose_multiple(&mut rng, 13);
-        let (table, hand_height) = self.create_table(hand.cloned().collect());
 
-        let sub = self.game.players.len().saturating_sub(6);
+        // let game_lock = self.game.lock().await;
+        
+        let hand = &game_lock.hand;
+        let table = self.create_table(hand);
+
+        let sub = game_lock.players.len().saturating_sub(6);
         let extra_layers = sub/2 + (sub%2 != 0) as usize;
 
         let mut top_vert_layout = vec![Length(1), Fill(2), Fill(1), Fill(2), Fill(1)];
@@ -294,7 +297,7 @@ impl App<'_> {
         }
         // top_vert_layout.push(Length(hand_height as u16));
         // top_vert_layout.push(Length(3));
-        top_vert_layout.push(Length(hand_height as u16));
+        top_vert_layout.push(Length(15 as u16));
         let vertical = Layout::vertical(top_vert_layout);
         let vertical_split = vertical.split(frame.area());
   
@@ -303,11 +306,11 @@ impl App<'_> {
         //let [title_area, top_players, top_space, play_area, bottom_space, your_hand, input_area] = vertical.areas(frame.area());
         
         let mut top_layout = vec![Fill(1)];
-        if self.game.players.len() == 1{
-        }else if matches!(self.game.players.len(), 2..=4) {
+        if game_lock.players.len() == 1{
+        }else if matches!(game_lock.players.len(), 2..=4) {
             top_layout.push(Length(30));
             top_layout.push(Fill(1));
-        } else if self.game.players.len() == 5 {
+        } else if game_lock.players.len() == 5 {
             top_layout.push(Length(30));
             top_layout.push(Fill(1));
             top_layout.push(Length(30));
@@ -328,7 +331,7 @@ impl App<'_> {
         // Title
         frame.render_widget(Block::bordered().title(format!("Røvhul, frame: {}", self.frame_counter)), vertical_split[0]);
 
-        let (player_list, hand_sizes) = self.create_player_list();
+        let (player_list, hand_sizes) = self.create_player_list(game_lock);
         let mut player_index = 0;
 
         // Top players
@@ -346,7 +349,7 @@ impl App<'_> {
 
         // First middle layer
         let [left_players, left_space, card_pile, right_space, right_players] = horizontal_mid.areas(vertical_split[3]);
-        if self.game.players.len() > 2 {
+        if game_lock.players.len() > 2 {
             self.render_player(frame, left_players, &player_list[player_index], hand_sizes[player_index]);
             // frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), left_players);
             player_index += 1;
@@ -356,7 +359,7 @@ impl App<'_> {
         frame.render_widget(Block::default().title(""), left_space);
         frame.render_widget(Block::bordered().title("Cardpile"), card_pile);
         frame.render_widget(Block::default().title(""), right_space);
-        if self.game.players.len() > 3 {
+        if game_lock.players.len() > 3 {
             self.render_player(frame, right_players, &player_list[player_index], hand_sizes[player_index]);
             // frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), right_players);
             player_index += 1;
