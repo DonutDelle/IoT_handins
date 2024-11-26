@@ -32,6 +32,7 @@ pub enum MentalPokerMessage {
     RevealCards(Vec<(DecryptionKey,usize)>), //(decryption keys to share and card index)
 }
 
+#[derive(Debug, Clone)]
 pub enum LogColor {
     Red,
     Blue,

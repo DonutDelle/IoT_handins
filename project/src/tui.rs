@@ -42,14 +42,14 @@ pub struct App {
     input: Input,
     should_quit: bool,
     frame_counter: usize,
-    pub log: Vec<String>,
+    pub log: Vec<(String,LogColor)>,
     log_scroll: usize,
     command_tx: Sender<String>,
-    log_rx: Receiver<String>,
+    log_rx: Receiver<(String,LogColor)>,
 }
 
 impl App {
-    pub fn new(game: Arc<Mutex<Game>>, tx: Sender<String>, rx: Receiver<String>) -> Self {
+    pub fn new(game: Arc<Mutex<Game>>, tx: Sender<String>, rx: Receiver<(String,LogColor)>) -> Self {
         // let mut rng = rand::thread_rng();
         // let players = vec!["Alice".into(), "Bob".into(), "Charlie".into(), "David".into(), "Eve".into(), "Frank".into(), "Grace".into()];
         // let hand_sizes: Vec<usize> = (0..players.len()).map(|_| rng.gen_range(10..20)).collect();
@@ -274,7 +274,7 @@ impl App {
         }
         // top_vert_layout.push(Length(hand_height as u16));
         // top_vert_layout.push(Length(3));
-        top_vert_layout.push(Length(15 as u16));
+        top_vert_layout.push(Length(15));
         let vertical = Layout::vertical(top_vert_layout);
         let vertical_split = vertical.split(frame.area());
   
@@ -381,9 +381,11 @@ impl App {
         // frame.render_widget(input, vertical_split[vertical_split.len() - 1]);
         frame.render_widget(input, input_area);
 
+        // match color {LogColor::Red => Line::from(text.clone()).red(), LogColor::Blue => Line::from(text.clone()).blue(), LogColor::Green => Line::from(text.clone()).green()}
+
         // Log  
         //self.log.push(Line::from(">This is a very long log message that should wrap".to_string().green()));
-        let lines: Vec<Line<'_>> = self.log.iter().map(|l| Line::from(l.clone())).collect();
+        let lines: Vec<Line<'_>> = self.log.iter().map(|(text, color)| self.colorize_log(text,color)).collect();
         let log = Paragraph::new(lines)
             .style(Style::default().fg(Color::Yellow))
             .block(Block::default().borders(Borders::ALL).title("Log"))
@@ -399,6 +401,14 @@ impl App {
         let mut scrollbar_state = ScrollbarState::new(self.log.len()).position(self.log_scroll);
         frame.render_stateful_widget(scrollbar, log_area.inner(Margin {vertical: 1, horizontal: 0,}), &mut scrollbar_state);
 
+    }
+
+    fn colorize_log(&self, log: &str, color: &LogColor) -> Line<'static> {
+        match color {
+            LogColor::Red => Line::from(log.to_owned().clone()).red(),
+            LogColor::Blue => Line::from(log.to_owned().clone()).blue(),
+            LogColor::Green => Line::from(log.to_owned().clone()).green(),
+        }
     }
 
     fn render_player(&self, frame: &mut Frame, box_to_render: Rect, player: &String, hand_size: usize) {
