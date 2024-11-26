@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::{Receiver, Sender};
 use ratatui::text::Line;
 use ratatui::style::*;
+use owo_colors::OwoColorize;
 
 use crate::mental_poker::{self, MentalPoker};
 use crate::messages::*;
@@ -37,6 +38,8 @@ pub struct Peer {
     pub command_rx: Mutex<Receiver<String>>,
 
     pub tui: Mutex<App>,
+
+    pub game: Arc<Mutex<Game>>,
 
     pub game_start_oneshot: Mutex<Option<tokio::sync::oneshot::Sender<Arc<Mutex<Game>>>>>
 }
@@ -88,8 +91,8 @@ impl Peer {
             command_rx: Mutex::new(command_rx),
             log_tx: Mutex::new(log_tx),
             game_start_oneshot: Mutex::new(None),
-            tui: Mutex::new(tui)
-
+            tui: Mutex::new(tui),
+            game: dummy_game,
         }
     }
 
@@ -129,10 +132,19 @@ impl Peer {
             sc.handle_channel().await
         });
         
+        let sc = self.clone();
+        let gc = self.tui.lock().await.game.clone();
+        tokio::spawn(async move {
+            loop {
+                let cmd = sc.clone().command_rx.lock().await.recv().await.expect("Could not receive command");
+                let _ = sc.clone().handle_command(gc.clone(), cmd).await;
+            }
+        });
+
         let terminal = ratatui::init();
         self.tui.lock().await.run(terminal).await?;
-        ratatui::restore();
-        
+
+        ratatui::restore();        
         Ok(())
     }
 
@@ -372,14 +384,16 @@ impl Peer {
         let hand_sizes: Vec<usize> = hand_sizes.into_iter().map(|(_id, size)| size).collect();
         game.lock().await.deal_hands(hand_sizes);
 
-        let sc = self.clone();
-        let gc = game.clone();
-        tokio::spawn(async move {
-            loop {
-                let cmd = sc.clone().command_rx.lock().await.recv().await.expect("Could not receive command");
-                sc.clone().handle_command(gc.clone(), cmd).await;
-            }
-        });
+        self.tui.lock().await.set_game(game.clone());
+
+        // let sc = self.clone();
+        // let gc = self.tui.lock().await.game.clone();
+        // tokio::spawn(async move {
+        //     loop {
+        //         let cmd = sc.clone().command_rx.lock().await.recv().await.expect("Could not receive command");
+        //         sc.clone().handle_command(gc.clone(), cmd).await;
+        //     }
+        // });
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
@@ -394,8 +408,7 @@ impl Peer {
 
     async fn handle_command(self: Arc<Self>, game: Arc<Mutex<Game>>, query: String) -> Result<()>{
         let cmd = query.split(' ').collect::<Vec<&str>>();
-
-        if cmd.len() == 0 {
+        if cmd.is_empty() {
             return Ok(())
         } 
 
@@ -403,9 +416,17 @@ impl Peer {
 
         match cmd[0] {
             "play" => {
-                let pure_numbers = cmd[1..].iter().map(|i| if !i.to_string().parse::<usize>().is_ok() {return false} else {true}).all(|i| i);
+                let pure_numbers = cmd[1..].iter().map(|i| i.to_string().parse::<usize>().is_ok()).all(|i| i);
                 if !pure_numbers {
                     self.log_tx.lock().await.send(">Invalid play".red().to_string()).await?;
+                    
+                    let colored_string = ">Invalid play".red().to_string();
+                    let color = colored_string;
+                    let text = "this is a test".to_string().red();
+
+                    let text2 = "this is the second test".to_owned().red();
+                    
+
                     return Ok(())
                 }
                 let play: Vec<Card> = cmd[1..].iter().map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();

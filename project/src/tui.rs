@@ -14,6 +14,7 @@ use std::f64::*;
 use std::sync::Arc;
 use tokio::{sync::{Mutex, MutexGuard}};
 use tokio::sync::mpsc::{Sender, Receiver};
+use std::task::{Context, Waker};
 
 use crate::messages::*;
 use crate::game_elements::*;
@@ -37,7 +38,7 @@ fn all_cards(jokers: usize) -> Vec<Card> {
 #[derive(Debug)]
 pub struct App {
     // Current value of the input field
-    game: Arc<Mutex<Game>>,
+    pub game: Arc<Mutex<Game>>,
     input: Input,
     should_quit: bool,
     frame_counter: usize,
@@ -66,6 +67,10 @@ impl App {
             command_tx: tx,
             log_rx: rx,
         }
+    }
+
+    pub fn set_game(&mut self, game: Arc<Mutex<Game>>) {
+        self.game = game;
     }
 
     fn create_player_list(&self, game_lock: &MutexGuard<'_, Game>) -> (Vec<String>,Vec<usize>) {
@@ -217,9 +222,10 @@ impl App {
             if self.should_quit {
                 return Ok(());
             }
-            let mut buffer: Vec<String> = Vec::with_capacity(32);
-            let _ = self.log_rx.recv_many(&mut buffer, 32).await;
-            self.log.extend(buffer);
+
+            if let Ok(log) = self.log_rx.try_recv() {
+                self.log.push(log);
+            }
             
             let game_lock = self.game.lock().await;
             terminal.draw(|frame| {
