@@ -92,11 +92,16 @@ impl Game {
                 self.setup_for_new_game(mover.clone(), None);
                 if *mover == self.id {
                     let new_hand: Vec<Card> = self.hand.clone().into_iter().filter(|c| !cards.contains(c)).collect();
+                    self.hand = new_hand;
                 }
             }
-            Move::BoardClear(mover, _card) => {
+            Move::BoardClear(mover, card) => {
                 self.subtract_hand_cards(mover.clone(), 1);
                 self.setup_for_new_game(mover.clone(), None);
+                if *mover == self.id {
+                    let new_hand: Vec<Card> = self.hand.clone().into_iter().filter(|c| card != c).collect();
+                    self.hand = new_hand;
+                }
             }
             Move::PlayCards(mover, cards) => {
                 self.subtract_hand_cards(mover.clone(), cards.len());
@@ -104,6 +109,10 @@ impl Game {
                 self.last_played_cards = Some(cards.clone());
                 self.passes_in_a_row = 0;
                 self.turn += 1;
+                if *mover == self.id {
+                    let new_hand: Vec<Card> = self.hand.clone().into_iter().filter(|c| !cards.contains(c)).collect();
+                    self.hand = new_hand;
+                }
                 if self.card_pile.len() >= 4 {
                     for i in self.card_pile.len()-4..self.card_pile.len()-1 {
                         if self.card_pile[i] != self.card_pile[i+1] {
@@ -117,7 +126,6 @@ impl Game {
                     self.last_player = mover.clone();
                     self.current_player = self.players[self.turn % self.players.len()].clone();
                 }
-
             } 
         }
         
