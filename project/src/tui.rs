@@ -260,8 +260,6 @@ impl App {
     fn draw(&self, frame: &mut Frame<'_>, game_lock: &MutexGuard<'_, Game>) {
         use Constraint::{Fill, Length, Min};
 
-        // let game_lock = self.game.lock().await;
-        
         let hand = &game_lock.hand;
         let table = self.create_table(hand);
 
@@ -335,7 +333,10 @@ impl App {
             frame.render_widget(Block::default().title(""), left_players);
         }
         frame.render_widget(Block::default().title(""), left_space);
+
+        self.render_card_pile(frame, card_pile, &game_lock.card_pile);
         frame.render_widget(Block::bordered().title("Cardpile"), card_pile);
+
         frame.render_widget(Block::default().title(""), right_space);
         if game_lock.players.len() > 3 {
             self.render_player(frame, right_players, &player_list[player_index], hand_sizes[player_index]);
@@ -418,5 +419,41 @@ impl App {
         let inner_block = Block::default().title(format!("Handsize: {}", hand_size));
         let inner_area = outer_block.inner(box_to_render);
         frame.render_widget(inner_block, inner_area);
+    }
+
+    fn render_card_pile(&self, frame: &mut Frame, box_to_render: Rect, card_pile: &Vec<Card>) {
+        use Constraint::{Fill};
+
+        let mut cards: Vec<Card> = vec![];
+        let opt_rank = card_pile.last();
+        if let Some(rank) = opt_rank {
+            for card in card_pile.iter().rev() {
+                if card.rank() == rank.rank() {
+                    cards.push(card.clone());
+                } else {
+                    break;
+                }
+            }
+        }
+        let outer_block = Block::bordered().title("Cardpile");
+        frame.render_widget(&outer_block, box_to_render);
+        let inner_block = Block::default().title("");
+
+        let inner_area = outer_block.inner(box_to_render);
+        let vert = Layout::vertical([Fill(1), Fill(1)]);
+        let [top, bottom] = vert.areas(inner_area);
+        let top_hori = Layout::horizontal([Fill(1), Fill(1)]);
+        let bottom_hori = Layout::horizontal([Fill(1), Fill(1)]);
+        let top_boxes: [Rect; 2] = top_hori.areas(top);
+        let bottom_boxes: [Rect; 2] = bottom_hori.areas(bottom);
+
+        
+
+        // let table = self.create_table(&cards);
+        // let text = Paragraph::new(table)
+        //     .style(Style::default().fg(Color::Yellow));
+            // .block(Block::default().borders(Borders::ALL).title("Input"));
+        
+        // frame.render_widget(table, inner_area);
     }
 }

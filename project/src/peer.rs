@@ -40,8 +40,6 @@ pub struct Peer {
     pub tui: Mutex<App>,
 
     pub game: Arc<Mutex<Game>>,
-
-    pub game_start_oneshot: Mutex<Option<tokio::sync::oneshot::Sender<Arc<Mutex<Game>>>>>
 }
 
 impl Peer {
@@ -90,15 +88,9 @@ impl Peer {
             game_tx: Mutex::new(game_tx),
             command_rx: Mutex::new(command_rx),
             log_tx: Mutex::new(log_tx),
-            game_start_oneshot: Mutex::new(None),
             tui: Mutex::new(tui),
             game: dummy_game,
         }
-    }
-
-    #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn set_game_start_oneshot(&self, tx: tokio::sync::oneshot::Sender<Arc<Mutex<Game>>>) {
-        *self.game_start_oneshot.lock().await = Some(tx);
     }
 
 
@@ -126,6 +118,7 @@ impl Peer {
                     .listen(&self.get_listen_addr().await).await?;
 
         *self.listen_addr.lock().await = addr;
+        self.log_tx.lock().await.send((format!(">Listening on {}", addr),LogColor::Blue)).await?;
 
         let sc = self.clone();
         tokio::spawn(async move {
@@ -144,7 +137,7 @@ impl Peer {
         let terminal = ratatui::init();
         self.tui.lock().await.run(terminal).await?;
 
-        ratatui::restore();        
+        ratatui::restore();     
         Ok(())
     }
 
@@ -223,6 +216,7 @@ impl Peer {
             }
             // Connect and ConnectReponse are handled in the socket handler. We just need the id from Connect to add to the peer set.
             Message::Connect(id, _) => {
+                self.log_tx.lock().await.send((format!(">Received connect from {}", id),LogColor::Blue)).await?;
                 self.peer_set.lock().await.insert(id); 
             }
             Message::ConnectResponse(_, _) => {
@@ -238,12 +232,10 @@ impl Peer {
             }
             Message::AnnounceGame(host) => {
                 info!("Received game announcement from host: {}", host);
-                println!("Received game announcement from host: {}", host);
-                // let msg = Message::Ready(self.id.clone());
-                // self.send(msg, &host).await?;
+                self.log_tx.lock().await.send((format!("Received game announcement from host: {}. Waiting for start...", host), LogColor::Blue)).await?;
             }
             Message::InitializeGame(dealer, participants, jokers) => {
-                println!("Received game initialization message from {}", dealer);
+                self.log_tx.lock().await.send((format!("Received game initialization message from {}", dealer), LogColor::Blue)).await?;
                 let s = self.clone();
                 tokio::spawn(async move {
                     let _ = s.game_handler(dealer, participants, jokers).await;
@@ -267,7 +259,6 @@ impl Peer {
         drop(lock);
 
         info!("Announced game. Waiting for players to join.");
-        println!("Announced game. Waiting for players to join.");
         tokio::time::sleep(tokio::time::Duration::from_secs(10)).await; 
 
         let lock = self.ready_peers.lock().await;
@@ -276,12 +267,10 @@ impl Peer {
 
         if participants.is_empty() {
             warn!("No participants joined the game. Cancelling game.");
-            println!("No participants joined the game. Cancelling game.");
             self.ready_peers.lock().await.take();
             return Ok(());
         } else {
             info!("All participants joined the game. Starting game...");
-            println!("All participants joined the game. Starting game...");
             participants.insert(self.id.clone());
             let mut participants: Vec<PeerID> = participants.into_iter().collect();
             participants.sort();
@@ -304,21 +293,15 @@ impl Peer {
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn game_handler(self: Arc<Self>, dealer: PeerID, players: Vec<PeerID>, jokers: usize) -> Result<()> {
+        self.log_tx.lock().await.send((">Starting game".to_string(), LogColor::Blue)).await?;
         let mut rx = self.game_rx.lock().await;
         let mut mp = MentalPoker::new(jokers, self.id.clone(), players.clone());
         let game = Arc::new(Mutex::new(Game::new(players.clone(), self.id.clone())));
 
-        let mut gso_lock = self.game_start_oneshot.lock().await;
-        if let Some(gso) = gso_lock.take() {
-            gso.send(game.clone()).expect("Could not send game to oneshot");
-        } else {
-            warn!("Game start oneshot was not set");
-        }
-
+        self.log_tx.lock().await.send((">Shuffling...".to_string(), LogColor::Blue)).await?;
         if mp.id == mp.peer_chain[0] {
             self.initial_shuffle(&mut mp).await;
         }
-
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
@@ -378,13 +361,20 @@ impl Peer {
                 }      
             }
         }
+        self.log_tx.lock().await.send(("> Done shuffling".to_string(), LogColor::Blue)).await?;
+
         game.lock().await.set_own_hand(mp.return_hand());
+        self.log_tx.lock().await.send(("> own hand set".to_string(), LogColor::Blue)).await?;
+
         let mut hand_sizes = mp.hand_sizes;
         hand_sizes.sort_by(|a,b| a.0.cmp(&b.0));
         let hand_sizes: Vec<usize> = hand_sizes.into_iter().map(|(_id, size)| size).collect();
         game.lock().await.deal_hands(hand_sizes);
+        self.log_tx.lock().await.send(("> dealt hands".to_string(), LogColor::Blue)).await?;
+
 
         self.tui.lock().await.set_game(game.clone());
+        self.log_tx.lock().await.send(("> tui game sat".to_string(), LogColor::Blue)).await?;
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
@@ -434,6 +424,8 @@ impl Peer {
 
                 let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.id.clone(), next_move));
                 // Send game move
+                let players = &game.lock().await.players;
+                self.send_many(msg, players).await?;
                 Ok(())
             }
             "pass" => {
@@ -442,8 +434,10 @@ impl Peer {
                     self.log_tx.lock().await.send((">You can't pass now".to_string(),LogColor::Red)).await?;
                     return Ok(())
                 }
+
                 let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.id.clone(), Move::Pass(self.id.clone())));
-                // Send game move
+                let players = &game.lock().await.players;
+                self.send_many(msg, players).await?;
                 Ok(())
             }
             "connect" => {
@@ -456,21 +450,28 @@ impl Peer {
                     (Ok(ip), Ok(port)) => {
                         let addr: SocketAddr = SocketAddr::new(ip, port);
                         self.log_tx.lock().await.send((format!(">Connecting to {}",addr),LogColor::Blue)).await?;
-                        let msg = Message::Connect(game_lock.id.clone(), addr);
+                        self.connect(ip.to_string().as_str(), port).await?;
                     },
                     _ => {
                         self.log_tx.lock().await.send((">Could not parse address".to_string(),LogColor::Red)).await?;
                         return Ok(())
                     }
                 }
-                
-                // Connect
                 Ok(())
             }
             "announce" => {
                 self.log_tx.lock().await.send((">Announcing game".to_string(),LogColor::Blue)).await?;
-                let msg = Message::AnnounceGame(game_lock.id.clone());
-                // Announce game
+                self.announce_game().await?;
+                Ok(())
+            }
+            "ready" => {
+                self.log_tx.lock().await.send((">Ready to play".to_string(),LogColor::Blue)).await?;
+                if cmd.len() != 2 {
+                    self.log_tx.lock().await.send((">Invalid ready command".to_string(),LogColor::Red)).await?;
+                    return Ok(())
+                }
+                let msg = Message::Ready(self.id.clone());
+                self.send(msg, &cmd[1].to_string()).await?;
                 Ok(())
             }
             _ => {

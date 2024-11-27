@@ -254,7 +254,7 @@ impl SocketHandler {
         let mut buf = vec![0u8; len];
 
         if let Ok(0) = rd_half.read_exact(&mut buf).await {
-            panic!("Read 0 bytes from socket. Presuming closed connection.");
+            panic!("Read 0 bytes from socket. Assuming closed connection.");
         }
 
         bincode::deserialize(&buf).map_err(|e| eyre!(e))

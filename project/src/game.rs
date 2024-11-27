@@ -26,7 +26,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(players: Vec<PeerID>, id: PeerID) -> Game{
-        println!("Creating game with players: {:?}", players);
         let hand_sizes = vec![0; players.len()];
         Game { 
             id,
