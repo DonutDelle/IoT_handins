@@ -398,7 +398,6 @@ impl Peer {
         } 
 
         let mut game_lock = game.lock().await;
-
         
         match cmd[0] {
             "play" => {
@@ -441,7 +440,7 @@ impl Peer {
                 }
 
                 let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.id.clone(), Move::Pass(self.id.clone())));
-                let players = &game.lock().await.players;
+                let players = &game_lock.players;
                 self.send_many(msg, players).await?;
                 Ok(())
             }
