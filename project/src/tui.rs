@@ -10,9 +10,9 @@ use tui_input::{Input, InputRequest, StateChanged};
 use color_eyre::eyre::Result;
 use rand::{thread_rng, Rng};
 use core::panic;
-use std::{f64::*, usize};
+use std::f64::*;
 use std::sync::Arc;
-use tokio::{sync::{Mutex, MutexGuard}};
+use tokio::sync::{Mutex, MutexGuard};
 use tokio::sync::mpsc::{Sender, Receiver};
 use std::task::{Context, Waker};
 use std::cmp::max;
@@ -120,12 +120,7 @@ impl App {
         hand_sizes.push(game_lock.hand.len());
         let current_player_index_option = player_list.iter().position(|p| p == &game_lock.current_player);
 
-        let current_player_index = if let Some(i) = current_player_index_option {
-            i
-        } else {
-            panic!("{:?}, {:?}",game_lock.current_player, player_list);
-            0
-        }; 
+        let current_player_index = current_player_index_option.unwrap_or(0);
         
         (player_list, hand_sizes, current_player_index)
     } 
@@ -164,9 +159,8 @@ impl App {
 
         let widths: Vec<Constraint> = vec![Fill(1); 5];
         let rows = row_vecs.into_iter().map(|rv| Row::new(rv)).collect::<Vec<Row>>();
-        let table = Table::new(rows, widths)
+        let table = Table::new(rows, widths);
             // .column_spacing(5)
-            .block(Block::bordered().title("Your hand"));
 
         table
     }
@@ -242,6 +236,8 @@ impl App {
             terminal.draw(|frame| {
                 self.draw(frame, &game_lock)
             })?;
+
+
             drop(game_lock);
             let ev = tokio::select! {
                 maybe_event = reader.next().fuse() => {
@@ -387,6 +383,7 @@ impl App {
         if player_index == current_player {
             table = table.style(Style::default().fg(Color::Green));
         }
+        table = table.block(Block::bordered().title(format!("{} - Your hand", game_lock.id)));
         frame.render_widget(table, hand_area);
         // frame.render_widget(table, vertical_split[vertical_split.len() - 2]);
 
@@ -405,18 +402,18 @@ impl App {
         let log = Paragraph::new(lines)
             .style(Style::default().fg(Color::Yellow))
             .block(Block::default().borders(Borders::ALL).title("Log"))
-            .scroll((self.log_scroll as u16, 0))
-            .wrap(Wrap {trim: true});
+            .wrap(Wrap {trim: true})
+            .scroll((self.log_scroll as u16, 0));
         
-        frame.render_widget(log, log_area);
-
         // Scrollbar Log
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .begin_symbol(Some("↑"))
             .end_symbol(Some("↓"));
         let mut scrollbar_state = ScrollbarState::new(self.log.len()).position(self.log_scroll);
-        frame.render_stateful_widget(scrollbar, log_area.inner(Margin {vertical: 1, horizontal: 0,}), &mut scrollbar_state);
+            
+        frame.render_widget(log, log_area);
 
+        frame.render_stateful_widget(scrollbar, log_area.inner(Margin {vertical: 1, horizontal: 0,}), &mut scrollbar_state);
     }
 
     fn colorize_log(&self, log: &str, color: &LogColor) -> Line<'static> {
@@ -439,7 +436,7 @@ impl App {
     }
 
     fn render_card_pile(&self, frame: &mut Frame, box_to_render: Rect, card_pile: &Vec<Card>) {
-        use Constraint::{Fill};
+        use Constraint::Fill;
 
         let mut cards: Vec<Card> = vec![];
         let opt_rank = card_pile.last();

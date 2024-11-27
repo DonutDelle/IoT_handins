@@ -39,7 +39,7 @@ pub struct Peer {
 
     pub tui: Mutex<App>,
 
-    pub game: Arc<Mutex<Game>>,
+    pub game: Arc<Mutex<Game>>
 }
 
 impl Peer {
@@ -238,7 +238,7 @@ impl Peer {
                 self.log_tx.lock().await.send((format!("Received game initialization message from {}", dealer), LogColor::Blue)).await?;
                 let s = self.clone();
                 tokio::spawn(async move {
-                    let _ = s.game_handler(dealer, participants, jokers).await;
+                    let _ = s.game_handler(participants, jokers).await;
                 });
             }
             Message::MentalPokerMsg(m) => {
@@ -278,21 +278,21 @@ impl Peer {
             self.send_many(msg, &participants).await?;
             let s = self.clone();
             tokio::spawn(async move {
-                let _ = s.game_handler(self.id.clone(), participants, 3).await;
+                let _ = s.game_handler(participants, 3).await;
             });
         }
 
         Ok(())
     }
 
-    async fn initial_shuffle(&self, firstPeer: &mut MentalPoker) {
-        let message = firstPeer.initial_shuffle();
-        let next = firstPeer.get_next_peer();
-        self.send(message, &next).await;
+    async fn initial_shuffle(&self, first_peer: &mut MentalPoker) {
+        let message = first_peer.initial_shuffle();
+        let next = first_peer.get_next_peer();
+        let _ = self.send(message, &next).await;
     }
 
     #[instrument(skip_all, fields(id = %self.id))]
-    pub async fn game_handler(self: Arc<Self>, dealer: PeerID, players: Vec<PeerID>, jokers: usize) -> Result<()> {
+    pub async fn game_handler(self: Arc<Self>, players: Vec<PeerID>, jokers: usize) -> Result<()> {
         self.log_tx.lock().await.send((">Starting game".to_string(), LogColor::Blue)).await?;
         let mut rx = self.game_rx.lock().await;
         let mut mp = MentalPoker::new(jokers, self.id.clone(), players.clone());
@@ -347,15 +347,10 @@ impl Peer {
                 }
                 MentalPokerMessage::SendRespectiveCardKeys(_, keys) => {
                     mp.recieve_keys(&keys);
-                    if (mp.is_done()) {
+                    if mp.is_done() {
                         break;
                     }
-                }/*
-                MentalPokerMessage::RevealCards(ls) => {
-                    for (k,i) in ls {
-                        mp.receive_private_card(&k, &i);
-                    }
-                }*/
+                }
                 _ => {
                     error!("Unknown message type: {:?}", msg)
                 }      
@@ -368,7 +363,7 @@ impl Peer {
         game_lock.set_own_hand(mp.return_hand());
         self.log_tx.lock().await.send(("> own hand set".to_string(), LogColor::Blue)).await?;
 
-        let mut hand_sizes = mp.hand_sizes;
+        let mut hand_sizes = mp.hand_sizes.clone();
         hand_sizes.sort_by(|a,b| a.0.cmp(&b.0));
         let hand_sizes: Vec<usize> = hand_sizes.into_iter().map(|(_id, size)| size).collect();
         game_lock.deal_hands(hand_sizes);
@@ -383,7 +378,24 @@ impl Peer {
             self.log_tx.lock().await.send((format!("> game got msg: {:?}",&msg),LogColor::Green)).await?;
             match msg {
                 MentalPokerMessage::GameMove(mover, next_move) => {
-                    self.game.lock().await.make_move(&next_move);
+                    let _move_result = self.game.lock().await.make_move(&next_move);
+                    let maybe_winner = self.game.lock().await.get_winner();
+                    if let Some(_) = maybe_winner {
+                        let message = mp.reveal_all_cards();
+                        self.send_many(message, &players).await?;
+                    }
+                }
+                MentalPokerMessage::RevealCards(ls) => {
+                    for (k,i) in ls {
+                        mp.receive_private_card(&k, &i);
+                    }
+                    if mp.is_done_end() {
+                        let self_reported_deals = self.game.lock().await.revealed_cards.clone();
+                        let (game_is_valid, opt_cheater) = mp.confirm_cards(self_reported_deals);
+                        if !game_is_valid {
+                            self.log_tx.lock().await.send((format!("{} CHEATED!",opt_cheater.unwrap()),LogColor::Red)).await?; // Can I get some ID on this cheater???
+                        }   
+                    }
                 }
                 _ => ()
             }
@@ -430,6 +442,7 @@ impl Peer {
                 // Send game move
                 let players = &game_lock.players;
                 self.send_many(msg, players).await?;
+
                 Ok(())
             }
             "pass" => {
@@ -454,7 +467,10 @@ impl Peer {
                     (Ok(ip), Ok(port)) => {
                         let addr: SocketAddr = SocketAddr::new(ip, port);
                         self.log_tx.lock().await.send((format!(">Connecting to {}",addr),LogColor::Blue)).await?;
-                        self.connect(ip.to_string().as_str(), port).await?;
+                        let other_id = self.connect(ip.to_string().as_str(), port).await?;
+
+                        let pl_msg = Message::GetPeerList(self.id.clone());
+                        self.send(pl_msg, &other_id).await?;
                     },
                     _ => {
                         self.log_tx.lock().await.send((">Could not parse address".to_string(),LogColor::Red)).await?;

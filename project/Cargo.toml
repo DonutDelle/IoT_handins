@@ -27,7 +27,7 @@ num-bigint ={version = "0.4.6", features = ["rand","serde"]}
 num-prime = { version = "0.4.4", features = ["big-int"] }
 num-integer = "0.1.46"
 crossterm = { version = "0.28.1", features = ["event-stream"] }
-ratatui = "0.29.0"
+ratatui = {version = "0.29.0", features = ["unstable-rendered-line-info"]}
 tui-input = "0.11.0"
 futures = "0.3.31"
 owo-colors = "4.1.0"

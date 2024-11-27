@@ -19,7 +19,7 @@ mod tests {
     }
 
     fn get_deck_from_message(message: Message) -> Vec<Vec<u8>>{
-        let mut unpacked_deck: Vec<Vec<u8>> = vec![];
+        let unpacked_deck: Vec<Vec<u8>>;
         match message {
             Message::MentalPokerMsg(m) => {
                 match m {
@@ -37,7 +37,7 @@ mod tests {
         unpacked_deck
     }
 
-    fn setup() -> (Vec<MentalPoker>) {
+    fn setup() -> Vec<MentalPoker> {
         let mut peer1 = MentalPoker::new(3, "peer1".to_string(), vec!["peer1".to_string(), "peer2".to_string(), "peer3".to_string()]);
         let mut peer2 = MentalPoker::new(3, "peer2".to_string(), vec!["peer1".to_string(), "peer2".to_string(), "peer3".to_string()]);
         let mut peer3 = MentalPoker::new(3, "peer3".to_string(), vec!["peer1".to_string(), "peer2".to_string(), "peer3".to_string()]);
@@ -65,7 +65,7 @@ mod tests {
                 Message::MentalPokerMsg(mm) => {
                     match mm {
                         MentalPokerMessage::DealCards(id, keys, deck, deals) => {
-                            if id == "peer1".to_string() {
+                            if id == "peer1" { // to_string ???
                                 let message6a = peer1.recieve_shuffled_deck(&keys, &deck, &deals);
                                 recieve_message.insert(id, message6a);
                             } else {
@@ -85,13 +85,13 @@ mod tests {
                     Message::MentalPokerMsg(mm) => {
                         match mm {
                             MentalPokerMessage::SendRespectiveCardKeys(id,keys) => {
-                                if id == "peer1".to_string() {
+                                if id == "peer1" { // to_string ???
                                     peer1.recieve_keys(&keys);
                                 }
-                                if id == "peer2".to_string() {
+                                if id == "peer2" { // to_string ???
                                     peer2.recieve_keys(&keys);
                                 }
-                                if id == "peer3".to_string() {
+                                if id == "peer3" { // to_string ???
                                     peer3.recieve_keys(&keys);
                                 }
                             }
@@ -113,13 +113,13 @@ mod tests {
         for mut p in peers.clone() {
             let cards_peer = &p.return_hand();
             for card in cards_peer {
-                assert!(!cards.contains(&card));
+                assert!(!cards.contains(card));
                 cards.insert(card.clone());
             }
         }
         assert!(cards.len() == peers[0].card_list.len());
         for card in &peers[0].card_list {
-            assert!(cards.contains(&card));
+            assert!(cards.contains(card));
         }
     }
 
@@ -171,7 +171,7 @@ mod tests {
         let peers = setup();
         for p in peers {
             for (id, amount) in p.hand_sizes {
-                if id == "peer1".to_string() {
+                if id == "peer1" { // to_string ???
                     assert_eq!(19, amount);
                 } else {
                     assert_eq!(18, amount);

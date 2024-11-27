@@ -30,6 +30,7 @@ pub enum MentalPokerMessage {
     DealCards(PeerID, Vec<DecryptionKey>, Vec<Vec<u8>>, HashMap<PeerID, Vec<usize>>), //
     SendRespectiveCardKeys(PeerID,Vec<DecryptionKey>), //(to, keys peer needs for it's starting hand)
     RevealCards(Vec<(DecryptionKey,usize)>), //(decryption keys to share and card index)
+    RespondReveal(Vec<(DecryptionKey,usize)>) //(decryption keys to share and card index)
 }
 
 #[derive(Debug, Clone)]

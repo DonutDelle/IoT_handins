@@ -3,6 +3,8 @@ use strum::IntoEnumIterator;
 use color_eyre::eyre::Result;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc::Receiver;
+use std::collections::{HashMap, HashSet};
+
 
 use crate::game_elements::*;
 use crate::messages::*;
@@ -22,6 +24,7 @@ pub struct Game {
     pub last_played_cards: Option<Vec<Card>>,
     pub last_player: PeerID,
     pub hand: Vec<Card>,
+    pub revealed_cards: HashMap<PeerID, HashSet<Card>>
 }
 
 impl Game {
@@ -41,13 +44,18 @@ impl Game {
             last_move: None, 
             last_played_cards: None,
             hand: Vec::new(),
+            revealed_cards: HashMap::new(),
         }
     }
 
-    pub fn update_players(&mut self, players: &Vec<PeerID>) {
-        self.players = players.clone();
+    pub fn update_players(&mut self, players: &[PeerID]) {
         self.current_player = players[0].clone();
         self.last_player = players[0].clone();
+        self.players = players.to_vec();
+        self.revealed_cards = HashMap::new();
+        for player in players.iter() {
+            self.revealed_cards.insert(player.clone(), HashSet::new());
+        }
     }
 
     pub fn setup_for_new_game(&mut self, starting_player: PeerID, direction: Option<i8>) {
@@ -82,7 +90,6 @@ impl Game {
             return Err(eyre!("Move is not valid"));
         }
 
-        let mut to_remove: Vec<Card> = vec![];
         match next_move {
             Move::Pass(_) => {
                 self.passes_in_a_row += 1;
@@ -93,6 +100,7 @@ impl Game {
                 }
             }
             Move::BreakIn(mover, cards) => {
+                self.revealed_cards.get_mut(mover).expect("Player not in revealed cards").extend(cards.clone());
                 self.subtract_hand_cards(mover.clone(), cards.len());
                 self.setup_for_new_game(mover.clone(), None);
                 if *mover == self.id {
@@ -101,6 +109,7 @@ impl Game {
                 }
             }
             Move::BoardClear(mover, card) => {
+                self.revealed_cards.get_mut(mover).expect("Player not in revealed cards").insert(card.clone());
                 self.subtract_hand_cards(mover.clone(), 1);
                 self.setup_for_new_game(mover.clone(), None);
                 if *mover == self.id {
@@ -109,6 +118,7 @@ impl Game {
                 }
             }
             Move::PlayCards(mover, cards) => {
+                self.revealed_cards.get_mut(mover).expect("Player not in revealed cards").extend(cards.clone());
                 self.subtract_hand_cards(mover.clone(), cards.len());
                 self.card_pile.extend(cards.clone());
                 self.last_played_cards = Some(cards.clone());
@@ -119,7 +129,7 @@ impl Game {
                     self.hand = new_hand;
                 }
                 if self.card_pile.len() >= 4 {
-                    for i in self.card_pile.len()-4..self.card_pile.len()-1 {
+                    for i in self.card_pile.len()-5..self.card_pile.len()-1 {
                         if self.card_pile[i] != self.card_pile[i+1] {
                             self.last_player = mover.clone();
                             self.current_player = self.players[self.turn % self.players.len()].clone();
@@ -244,6 +254,19 @@ impl Game {
                     return false
                 }
                 if let Some(last_play) = &self.last_played_cards {
+                    if self.card_pile.len() + cards.len() >= 4 {
+                        let mut pile_to_check = self.card_pile[((self.card_pile.len()-4)+cards.len())..self.card_pile.len()].to_vec();
+                        pile_to_check.extend(cards.clone());
+                        let mut all_same = true;
+                        for i in 0..3 {
+                            if pile_to_check[i] != pile_to_check[i+1] {
+                                all_same = false;
+                            }
+                        }
+                        if all_same {
+                            return true;
+                        }
+                    }
                     if cards.len() != last_play.len() {
                         return false;
                     }
