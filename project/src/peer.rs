@@ -134,10 +134,10 @@ impl Peer {
             }
         });
 
-        // let terminal = ratatui::init();
-        // self.tui.lock().await.run(terminal).await?;
-        //
-        // ratatui::restore();     
+        let terminal = ratatui::init();
+        self.tui.lock().await.run(terminal).await?;
+
+        ratatui::restore();     
         Ok(())
     }
 
