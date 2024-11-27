@@ -10,7 +10,7 @@ use tui_input::{Input, InputRequest, StateChanged};
 use color_eyre::eyre::Result;
 use rand::{thread_rng, Rng};
 use core::panic;
-use std::f64::*;
+use std::{f64::*, usize};
 use std::sync::Arc;
 use tokio::{sync::{Mutex, MutexGuard}};
 use tokio::sync::mpsc::{Sender, Receiver};
@@ -74,7 +74,7 @@ impl App {
         self.game = game;
     }
 
-    fn create_player_list(&self, game_lock: &MutexGuard<'_, Game>) -> (Vec<String>,Vec<usize>) {
+    fn create_player_list(&self, game_lock: &MutexGuard<'_, Game>) -> (Vec<String>,Vec<usize>,usize) {
         // let game_lock = self.game.lock().await;
         let my_index = game_lock.players.iter().position(|p| p == &game_lock.id).unwrap() + 1;
 
@@ -110,14 +110,24 @@ impl App {
             player_list.extend(game_lock.players.iter().cycle().skip(my_index + i - 1).take(1).map(|p| p.to_string()));
             hand_sizes.extend(game_lock.player_hand_sizes.iter().cycle().skip(my_index + i - 1).take(1).copied());
             if j > 0 {
-
+                
                 player_list.extend(game_lock.players.iter().cycle().skip(my_index + left_players + top_players + right_players - j).take(1).map(|p| p.to_string()));
                 hand_sizes.extend(game_lock.player_hand_sizes.iter().cycle().skip(my_index + left_players + top_players + right_players - j).take(1).copied());
                 j -= 1;
             }
         }
-    
-        (player_list, hand_sizes)
+        player_list.push(game_lock.id.clone());
+        hand_sizes.push(game_lock.hand.len());
+        let current_player_index_option = player_list.iter().position(|p| p == &game_lock.current_player);
+
+        let current_player_index = if let Some(i) = current_player_index_option {
+            i
+        } else {
+            panic!("{:?}, {:?}",game_lock.current_player, player_list);
+            0
+        }; 
+        
+        (player_list, hand_sizes, current_player_index)
     } 
 
     /// Create a table with the given hand. Returns table along with minimum needed table height
@@ -261,7 +271,7 @@ impl App {
         use Constraint::{Fill, Length, Min};
 
         let hand = &game_lock.hand;
-        let table = self.create_table(hand);
+        let mut table = self.create_table(hand);
 
         let sub = game_lock.players.len().saturating_sub(6);
         let extra_layers = sub/2 + (sub%2 != 0) as usize;
@@ -307,14 +317,15 @@ impl App {
         // Title
         frame.render_widget(Block::bordered().title(format!("Røvhul, frame: {}", self.frame_counter)), vertical_split[0]);
 
-        let (player_list, hand_sizes) = self.create_player_list(game_lock);
+        let (player_list, hand_sizes, current_player) = self.create_player_list(game_lock);
+        
         let mut player_index = 0;
 
         // Top players
         let top_areas = horizontal_top.split(vertical_split[1]);
         frame.render_widget(Block::default().title(""), top_areas[0]);
         for i in (1..top_areas.len() - 1).step_by(2) {
-            self.render_player(frame, top_areas[i], &player_list[player_index], hand_sizes[player_index]);
+            self.render_player(frame, top_areas[i], &player_list[player_index], hand_sizes[player_index], player_index == current_player);
             // frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), top_areas[i]);
             frame.render_widget(Block::default().title(""), top_areas[i + 1]);
             player_index += 1;
@@ -326,7 +337,7 @@ impl App {
         // First middle layer
         let [left_players, left_space, card_pile, right_space, right_players] = horizontal_mid.areas(vertical_split[3]);
         if game_lock.players.len() > 2 {
-            self.render_player(frame, left_players, &player_list[player_index], hand_sizes[player_index]);
+            self.render_player(frame, left_players, &player_list[player_index], hand_sizes[player_index], player_index == current_player);
             // frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), left_players);
             player_index += 1;
         } else {
@@ -339,7 +350,7 @@ impl App {
 
         frame.render_widget(Block::default().title(""), right_space);
         if game_lock.players.len() > 3 {
-            self.render_player(frame, right_players, &player_list[player_index], hand_sizes[player_index]);
+            self.render_player(frame, right_players, &player_list[player_index], hand_sizes[player_index], player_index == current_player);
             // frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), right_players);
             player_index += 1;
         } else {
@@ -353,12 +364,12 @@ impl App {
         for i in (0..((player_list.len()+1).saturating_sub(6))).step_by(2) {
             let horizontal_mid2 = Layout::horizontal([Length(30), Fill(1), Length(30)]);
             let [left_players2, space, right_players2] = horizontal_mid2.areas(vertical_split[5 + i]);
-            self.render_player(frame, left_players2, &player_list[player_index], hand_sizes[player_index]);
+            self.render_player(frame, left_players2, &player_list[player_index], hand_sizes[player_index], player_index == current_player);
             // frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), left_players2);
             player_index += 1;
             frame.render_widget(Block::default().title(""), space);
             if player_index < player_list.len() {
-                self.render_player(frame, right_players2, &player_list[player_index], hand_sizes[player_index]);
+                self.render_player(frame, right_players2, &player_list[player_index], hand_sizes[player_index], player_index == current_player);
                 // frame.render_widget(Block::bordered().title(format!("Player {}", player_list[player_index])), right_players2);
                 player_index += 1;
             } else {
@@ -373,6 +384,9 @@ impl App {
         let [hand_area, input_area] = vertical_input.areas(inp_hand_area);
 
         // Hand
+        if player_index == current_player {
+            table = table.style(Style::default().fg(Color::Green));
+        }
         frame.render_widget(table, hand_area);
         // frame.render_widget(table, vertical_split[vertical_split.len() - 2]);
 
@@ -413,8 +427,11 @@ impl App {
         }
     }
 
-    fn render_player(&self, frame: &mut Frame, box_to_render: Rect, player: &String, hand_size: usize) {
-        let outer_block = Block::bordered().title(format!("Player {}", player));
+    fn render_player(&self, frame: &mut Frame, box_to_render: Rect, player: &String, hand_size: usize, is_current: bool) {
+        let mut outer_block = Block::bordered().title(format!("Player {}", player));
+        if is_current {
+            outer_block = outer_block.style(Style::default().fg(Color::Green));
+        }
         frame.render_widget(&outer_block, box_to_render);
         let inner_block = Block::default().title(format!("Handsize: {}", hand_size));
         let inner_area = outer_block.inner(box_to_render);
@@ -437,15 +454,21 @@ impl App {
         }
         let outer_block = Block::bordered().title("Cardpile");
         frame.render_widget(&outer_block, box_to_render);
-        let inner_block = Block::default().title("");
+        // let inner_block = Block::default().title("");
 
         let inner_area = outer_block.inner(box_to_render);
         let vert = Layout::vertical([Fill(1), Fill(1)]);
         let [top, bottom] = vert.areas(inner_area);
         let top_hori = Layout::horizontal([Fill(1), Fill(1)]);
         let bottom_hori = Layout::horizontal([Fill(1), Fill(1)]);
-        let top_boxes: [Rect; 2] = top_hori.areas(top);
-        let bottom_boxes: [Rect; 2] = bottom_hori.areas(bottom);
+        let mut top_boxes: Vec<Rect> = top_hori.areas::<2>(top).iter().map(|f| *f).collect();
+        let bottom_boxes: Vec<Rect> = bottom_hori.areas::<2>(bottom).iter().map(|f| *f).collect();
+        top_boxes.extend(&bottom_boxes);
+        for (c,cur_box) in cards.iter().zip(top_boxes.iter()) {
+            let card_text = Paragraph::new(c.to_string())
+                .style(Style::default().fg(Color::Yellow));
+            frame.render_widget(card_text, *cur_box);
+        }
 
         
 

@@ -72,10 +72,10 @@ impl Peer {
 
         let listen_addr = SocketAddr::new("127.0.0.1".parse().unwrap(), listen_port);
 
-        let dummy_game = Arc::new(Mutex::new(Game::new(vec![id.clone()], id.clone())));
-        dummy_game.lock().await.deal_hands(vec![0]);
+        let game = Arc::new(Mutex::new(Game::new(vec![id.clone()], id.clone())));
+        game.lock().await.deal_hands(vec![0]);
 
-        let tui = App::new(dummy_game.clone(), command_tx, log_rx);
+        let tui = App::new(game.clone(), command_tx, log_rx);
 
         Peer {
             peer_set: Mutex::new(HashSet::new()),
@@ -89,7 +89,7 @@ impl Peer {
             command_rx: Mutex::new(command_rx),
             log_tx: Mutex::new(log_tx),
             tui: Mutex::new(tui),
-            game: dummy_game,
+            game
         }
     }
 
@@ -296,7 +296,7 @@ impl Peer {
         self.log_tx.lock().await.send((">Starting game".to_string(), LogColor::Blue)).await?;
         let mut rx = self.game_rx.lock().await;
         let mut mp = MentalPoker::new(jokers, self.id.clone(), players.clone());
-        let game = Arc::new(Mutex::new(Game::new(players.clone(), self.id.clone())));
+        // let game = Arc::new(Mutex::new(Game::new(players.clone(), self.id.clone())));
 
         self.log_tx.lock().await.send((">Shuffling...".to_string(), LogColor::Blue)).await?;
         if mp.id == mp.peer_chain[0] {
@@ -362,25 +362,28 @@ impl Peer {
             }
         }
         self.log_tx.lock().await.send(("> Done shuffling".to_string(), LogColor::Blue)).await?;
-
-        game.lock().await.set_own_hand(mp.return_hand());
+        
+        let mut game_lock = self.game.lock().await;
+        game_lock.update_players(&players);
+        game_lock.set_own_hand(mp.return_hand());
         self.log_tx.lock().await.send(("> own hand set".to_string(), LogColor::Blue)).await?;
 
         let mut hand_sizes = mp.hand_sizes;
         hand_sizes.sort_by(|a,b| a.0.cmp(&b.0));
         let hand_sizes: Vec<usize> = hand_sizes.into_iter().map(|(_id, size)| size).collect();
-        game.lock().await.deal_hands(hand_sizes);
+        game_lock.deal_hands(hand_sizes);
         self.log_tx.lock().await.send(("> dealt hands".to_string(), LogColor::Blue)).await?;
+        drop(game_lock);
 
-
-        self.tui.lock().await.set_game(game.clone());
+        // self.tui.lock().await.set_game(game.clone());
         self.log_tx.lock().await.send(("> tui game sat".to_string(), LogColor::Blue)).await?;
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
+            self.log_tx.lock().await.send((format!("> game got msg: {:?}",&msg),LogColor::Green)).await?;
             match msg {
                 MentalPokerMessage::GameMove(mover, next_move) => {
-                    game.lock().await.make_move(&next_move);
+                    self.game.lock().await.make_move(&next_move);
                 }
                 _ => ()
             }
@@ -388,6 +391,7 @@ impl Peer {
     }
 
     async fn handle_command(self: Arc<Self>, game: Arc<Mutex<Game>>, query: String) -> Result<()>{
+        self.log_tx.lock().await.send((format!("> got command: {}",query),LogColor::Blue)).await?;
         let cmd = query.split(' ').collect::<Vec<&str>>();
         if cmd.is_empty() {
             return Ok(())
@@ -395,6 +399,7 @@ impl Peer {
 
         let mut game_lock = game.lock().await;
 
+        
         match cmd[0] {
             "play" => {
                 let pure_numbers = cmd[1..].iter().map(|i| i.to_string().parse::<usize>().is_ok()).all(|i| i);
@@ -424,7 +429,7 @@ impl Peer {
 
                 let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.id.clone(), next_move));
                 // Send game move
-                let players = &game.lock().await.players;
+                let players = &game_lock.players;
                 self.send_many(msg, players).await?;
                 Ok(())
             }

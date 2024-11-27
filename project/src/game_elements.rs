@@ -40,9 +40,9 @@ impl Card {
 }
 
 pub fn card_from_number(n: usize) -> Card {
-    if n < 52 {
-        let suit = Suit::iter().nth(n/13).unwrap();
-        let rank = Rank::iter().nth(n%13).unwrap();
+    if n <= 52 {
+        let suit = Suit::iter().nth((n-1)/13).unwrap();
+        let rank = Rank::iter().nth((n-1)%13).unwrap();
         Card::Card(suit, rank)
     } else {
         Card::Joker(n-52)

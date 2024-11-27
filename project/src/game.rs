@@ -28,8 +28,8 @@ impl Game {
     pub fn new(players: Vec<PeerID>, id: PeerID) -> Game{
         let hand_sizes = vec![0; players.len()];
         Game { 
-            id,
-            current_player: players[0].clone(),
+            id: id.clone(),
+            current_player: id,
             last_player: players[0].clone(),
             players,
             deck: Vec::new(), 
@@ -42,6 +42,12 @@ impl Game {
             last_played_cards: None,
             hand: Vec::new(),
         }
+    }
+
+    pub fn update_players(&mut self, players: &Vec<PeerID>) {
+        self.players = players.clone();
+        self.current_player = players[0].clone();
+        self.last_player = players[0].clone();
     }
 
     pub fn setup_for_new_game(&mut self, starting_player: PeerID, direction: Option<i8>) {
