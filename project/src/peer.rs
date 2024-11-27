@@ -70,7 +70,7 @@ impl Peer {
             Uuid::new_v4().to_string().split('-').next().unwrap().to_string()
         };
 
-        let listen_addr = SocketAddr::new("127.0.0.1".parse().unwrap(), listen_port);
+        let listen_addr = SocketAddr::new("0.0.0.0".parse().unwrap(), listen_port);
 
         let game = Arc::new(Mutex::new(Game::new(vec![id.clone()], id.clone())));
         game.lock().await.deal_hands(vec![0]);
@@ -134,10 +134,10 @@ impl Peer {
             }
         });
 
-        let terminal = ratatui::init();
-        self.tui.lock().await.run(terminal).await?;
-
-        ratatui::restore();     
+        // let terminal = ratatui::init();
+        // self.tui.lock().await.run(terminal).await?;
+        //
+        // ratatui::restore();     
         Ok(())
     }
 
