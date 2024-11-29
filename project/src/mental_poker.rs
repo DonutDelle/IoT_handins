@@ -236,24 +236,20 @@ impl MentalPoker {
         Message::MentalPokerMsg(MentalPokerMessage::RevealCards(keys_index))
     }
 
-    pub fn confirm_cards(&self, reported_deals: HashMap<PeerID, HashSet<Card>>) -> (bool,Option<PeerID>, HashSet<Card>, Card) {
+    pub fn confirm_cards(&self, reported_deals: HashMap<PeerID, HashSet<Card>>) -> (bool,Option<PeerID>) {
         for (id, indexes) in self.deals.iter() {
             for i in indexes {
                 let ser_card = &self.enc_cards[*i];
                 let card = MentalPoker::card_de_serialize(&mut ser_card.clone()).expect("could not de-ser");
 
                 for (id_check, cards_check) in reported_deals.iter() {
-                    if id == id_check && !cards_check.contains(&card) {
-
-                        return (false, Some(id.clone()),cards_check.clone(), card)
-                    } else if id != id_check && cards_check.contains(&card) {
-
-                        return (false, Some(id.clone()),cards_check.clone(), card)
+                    if id != id_check && cards_check.contains(&card) {
+                        return (false, Some(id.clone()))
                     }
                 }
             }
         }
-        (true, None, HashSet::new(), Card::Card(Suit::Clubs, Rank::Eight))
+        (true, None)
     }
 
     //indexes to share, can only share your hand
