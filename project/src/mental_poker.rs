@@ -155,7 +155,7 @@ impl MentalPoker {
             self.hand_sizes.push((id.to_string(), card_indexes.len()));
             if id == self.id {
                 self.own_hand = card_indexes.clone();
-                self.decrypt_cards_count = card_indexes.len();
+                self.decrypt_cards_count = (self.card_list.len() - card_indexes.len())*(self.peer_chain.len()-1);
                 continue;
             }
             let mut dec_keys = vec![];
@@ -178,7 +178,7 @@ impl MentalPoker {
         self.enc_cards = recieved_deck.to_vec();
         let my_cards = deals.get(&self.id).expect("could not get deals for self");
         self.own_hand = my_cards.to_vec();
-        self.decrypt_cards_count =  my_cards.to_vec().len();
+        self.decrypt_cards_count = (self.card_list.len() - my_cards.to_vec().len())*(self.peer_chain.len()-1);
         for (i, card_index) in my_cards.iter().enumerate() {
             let first_decrypt = MentalPoker::decrypt(&keys[i], &self.enc_cards[*card_index]).expect("could not decrypt card");
             self.enc_cards[*card_index] = MentalPoker::decrypt(&self.keys[*card_index].1, &first_decrypt).expect("could not decrypt card");
@@ -212,11 +212,20 @@ impl MentalPoker {
     }
 
     pub fn receive_private_card(&mut self, key: &DecryptionKey, index: &usize) {
-        if !self.own_hand.contains(&index) {
+        if self.own_hand.contains(&index) {
             return;
         }
         self.decrypt_cards_count -= 1;
         self.enc_cards[*index] = MentalPoker::decrypt(key, &self.enc_cards[*index]).expect("could not decrypt card");
+    }
+
+    pub fn decrypt_unknown_cards_own_key(&mut self) {
+        for (index,_) in self.card_list.iter().enumerate() {
+            if self.own_hand.contains(&index) {
+                continue
+            }
+            self.enc_cards[index] = MentalPoker::decrypt(&self.keys[index].1, &self.enc_cards[index]).expect("could not decrypt card");
+        }
     }
 
     pub fn reveal_all_cards(&self) -> Message {
@@ -227,24 +236,24 @@ impl MentalPoker {
         Message::MentalPokerMsg(MentalPokerMessage::RevealCards(keys_index))
     }
 
-    pub fn confirm_cards(&self, reported_deals: HashMap<PeerID, HashSet<Card>>) -> (bool,Option<PeerID>) {
+    pub fn confirm_cards(&self, reported_deals: HashMap<PeerID, HashSet<Card>>) -> (bool,Option<PeerID>, HashSet<Card>, Card) {
         for (id, indexes) in self.deals.iter() {
             for i in indexes {
                 let ser_card = &self.enc_cards[*i];
                 let card = MentalPoker::card_de_serialize(&mut ser_card.clone()).expect("could not de-ser");
 
                 for (id_check, cards_check) in reported_deals.iter() {
-                    if id == id_check {
-                        if !cards_check.contains(&card) {
-                            return (false, Some(id.clone()))
-                        }
-                    } else if cards_check.contains(&card) {
-                        return (false, Some(id.clone()))
+                    if id == id_check && !cards_check.contains(&card) {
+
+                        return (false, Some(id.clone()),cards_check.clone(), card)
+                    } else if id != id_check && cards_check.contains(&card) {
+
+                        return (false, Some(id.clone()),cards_check.clone(), card)
                     }
                 }
             }
         }
-        (true, None)
+        (true, None, HashSet::new(), Card::Card(Suit::Clubs, Rank::Eight))
     }
 
     //indexes to share, can only share your hand

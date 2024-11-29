@@ -400,10 +400,11 @@ impl Peer {
                     for (k,i) in ls.clone() {
                         mp.receive_private_card(&k, &i);
                     }
-                    self.log_tx.lock().await.send((format!(">Received {} cards, and is_done: {}",ls.len(),mp.is_done_end()),LogColor::Blue)).await?;
                     if mp.is_done_end() {
+                        mp.decrypt_unknown_cards_own_key();
                         let self_reported_deals = self.game.lock().await.revealed_cards.clone();
-                        let (game_is_valid, opt_cheater) = mp.confirm_cards(self_reported_deals);
+                        let (game_is_valid, opt_cheater, ch, c) = mp.confirm_cards(self_reported_deals);
+                        self.log_tx.lock().await.send((format!("ch={:?}, c={}",ch,c),LogColor::Red)).await?;
                         if !game_is_valid {
                             self.log_tx.lock().await.send((format!("{} CHEATED!",opt_cheater.unwrap()),LogColor::Red)).await?; // Can I get some ID on this cheater???
                         } else {
