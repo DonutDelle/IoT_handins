@@ -375,26 +375,40 @@ impl Peer {
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
-            self.log_tx.lock().await.send((format!("> game got msg: {:?}",&msg),LogColor::Green)).await?;
+            // self.log_tx.lock().await.send((format!("> game got msg: {:?}",&msg),LogColor::Green)).await?;
             match msg {
-                MentalPokerMessage::GameMove(mover, next_move) => {
+                MentalPokerMessage::GameMove(_mover, next_move) => {
                     let _move_result = self.game.lock().await.make_move(&next_move);
                     let maybe_winner = self.game.lock().await.get_winner();
-                    if let Some(_) = maybe_winner {
+                    if let Some(winner) = maybe_winner {
+                        self.log_tx.lock().await.send((format!(">{} Won!!!",winner),LogColor::Green)).await?;
                         let message = mp.reveal_all_cards();
                         self.send_many(message, &players).await?;
+                        mp.has_broadcasted = true;
                     }
                 }
                 MentalPokerMessage::RevealCards(ls) => {
-                    for (k,i) in ls {
+                    if mp.has_broadcasted == false {
+                        let maybe_winner = self.game.lock().await.get_winner();
+                        if let Some(winner) = maybe_winner {
+                            self.log_tx.lock().await.send((format!(">{} Won!!!",winner),LogColor::Green)).await?;
+                            let message = mp.reveal_all_cards();
+                            self.send_many(message, &players).await?;
+                            mp.has_broadcasted = true;
+                        }
+                    }
+                    for (k,i) in ls.clone() {
                         mp.receive_private_card(&k, &i);
                     }
+                    self.log_tx.lock().await.send((format!(">Received {} cards, and is_done: {}",ls.len(),mp.is_done_end()),LogColor::Blue)).await?;
                     if mp.is_done_end() {
                         let self_reported_deals = self.game.lock().await.revealed_cards.clone();
                         let (game_is_valid, opt_cheater) = mp.confirm_cards(self_reported_deals);
                         if !game_is_valid {
                             self.log_tx.lock().await.send((format!("{} CHEATED!",opt_cheater.unwrap()),LogColor::Red)).await?; // Can I get some ID on this cheater???
-                        }   
+                        } else {
+                            self.log_tx.lock().await.send(("Game is valid".to_string(),LogColor::Green)).await?;
+                        }  
                     }
                 }
                 _ => ()

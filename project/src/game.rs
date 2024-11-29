@@ -259,7 +259,7 @@ impl Game {
                         pile_to_check.extend(cards.clone());
                         let mut all_same = true;
                         for i in 0..3 {
-                            if pile_to_check[i] != pile_to_check[i+1] {
+                            if pile_to_check[i].rank() != pile_to_check[i+1].rank() {
                                 all_same = false;
                             }
                         }

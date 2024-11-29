@@ -25,7 +25,8 @@ pub struct MentalPoker {
     pub hand_sizes: Vec<(PeerID, usize)>,
     pub final_count: usize,
     pub decrypt_cards_count: usize,
-    pub deals: HashMap<PeerID, Vec<usize>>
+    pub deals: HashMap<PeerID, Vec<usize>>,
+    pub has_broadcasted: bool
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -42,23 +43,16 @@ pub struct DecryptionKey {
 impl MentalPoker {
     pub fn new(jokers: usize, id: PeerID, peer_chain: Vec<PeerID>) -> MentalPoker {
         let mut cardkeys: Vec<(EncryptionKey, DecryptionKey)> = Vec::new();
-        let mut card_list: Vec<Card> = Vec::new();
-        for suit in Suit::iter() {
-            for rank in Rank::iter() {
+        let card_list: Vec<Card> = MentalPoker::create_alternative_deck(jokers);
+        for _ in card_list.iter() {
                 cardkeys.push(key_gen());
-                card_list.push(Card::Card(suit.clone(), rank));
-            }
-        }
-        for joker in 1..(jokers + 1) {
-            cardkeys.push(key_gen());
-            card_list.push(Card::Joker(joker));
         }
         let final_count = if id == peer_chain[peer_chain.len()-1] {
             peer_chain.len()-1
         } else {
             peer_chain.len()-2
         };
-        let decrypt_cards_count = peer_chain.len()-1;
+        let decrypt_cards_count = usize::max_value();
         MentalPoker {
             keys: cardkeys,
             shuffle_key: self::key_gen(),
@@ -70,10 +64,34 @@ impl MentalPoker {
             hand_sizes: vec![],
             final_count,
             decrypt_cards_count,
-            deals: HashMap::new() 
+            deals: HashMap::new(),
+            has_broadcasted: false
         }
     }
 
+    pub fn create_standard_deck(jokers: usize) -> Vec<Card> {
+        let mut card_list: Vec<Card> = Vec::new();
+        for suit in Suit::iter() {
+            for rank in Rank::iter() {
+                card_list.push(Card::Card(suit.clone(), rank));
+            }
+        }
+        for joker in 1..(jokers + 1) {
+            card_list.push(Card::Joker(joker));
+        }
+        card_list
+    }
+
+    pub fn create_alternative_deck(jokers: usize) -> Vec<Card> {
+        let mut card_list: Vec<Card> = Vec::new();
+        card_list.push(Card::Card(Suit::Clubs, Rank::Two));
+        card_list.push(Card::Card(Suit::Clubs, Rank::Three));
+        for joker in 1..(jokers + 1) {
+            card_list.push(Card::Joker(joker));
+        }
+        card_list
+    }
+    
     pub fn initial_shuffle(&mut self) -> Message {
         let mut enc_card: Vec<Vec<u8>> = self.card_list.iter()
             .map(|card| MentalPoker::card_serialize(card).expect("could not serialize"))
@@ -136,7 +154,8 @@ impl MentalPoker {
         for (id, card_indexes) in deals.clone().into_iter() {
             self.hand_sizes.push((id.to_string(), card_indexes.len()));
             if id == self.id {
-                self.own_hand = card_indexes;
+                self.own_hand = card_indexes.clone();
+                self.decrypt_cards_count = card_indexes.len();
                 continue;
             }
             let mut dec_keys = vec![];
@@ -159,6 +178,7 @@ impl MentalPoker {
         self.enc_cards = recieved_deck.to_vec();
         let my_cards = deals.get(&self.id).expect("could not get deals for self");
         self.own_hand = my_cards.to_vec();
+        self.decrypt_cards_count =  my_cards.to_vec().len();
         for (i, card_index) in my_cards.iter().enumerate() {
             let first_decrypt = MentalPoker::decrypt(&keys[i], &self.enc_cards[*card_index]).expect("could not decrypt card");
             self.enc_cards[*card_index] = MentalPoker::decrypt(&self.keys[*card_index].1, &first_decrypt).expect("could not decrypt card");
@@ -192,18 +212,19 @@ impl MentalPoker {
     }
 
     pub fn receive_private_card(&mut self, key: &DecryptionKey, index: &usize) {
+        if !self.own_hand.contains(&index) {
+            return;
+        }
         self.decrypt_cards_count -= 1;
         self.enc_cards[*index] = MentalPoker::decrypt(key, &self.enc_cards[*index]).expect("could not decrypt card");
     }
 
     pub fn reveal_all_cards(&self) -> Message {
-        let mut reveal_indexes: Vec<usize> = vec![];
+        let mut keys_index: Vec<(DecryptionKey, usize)> = vec![];
         for (i,_) in self.card_list.iter().enumerate() {
-            if !self.own_hand.contains(&i) {
-                reveal_indexes.push(i);
-            }
+            keys_index.push((self.keys[i].1.clone(),i));
         }
-        self.check_card(reveal_indexes)
+        Message::MentalPokerMsg(MentalPokerMessage::RevealCards(keys_index))
     }
 
     pub fn confirm_cards(&self, reported_deals: HashMap<PeerID, HashSet<Card>>) -> (bool,Option<PeerID>) {
@@ -294,6 +315,8 @@ impl MentalPoker {
     pub fn is_done_end(&self) -> bool {
         self.decrypt_cards_count == 0
     }
+
+
 }
 
 pub fn key_gen() -> (EncryptionKey, DecryptionKey) {
