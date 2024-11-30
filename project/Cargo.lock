@@ -1525,39 +1525,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "project"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "clap",
- "color-eyre",
- "console-subscriber",
- "crossterm",
- "futures",
- "num-bigint",
- "num-integer",
- "num-prime",
- "opentelemetry",
- "opentelemetry-jaeger",
- "owo-colors 4.1.0",
- "rand",
- "ratatui",
- "rsa",
- "serde",
- "serde_json",
- "sha2",
- "strum",
- "strum_macros",
- "time",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "tui-input",
- "uuid",
-]
-
-[[package]]
 name = "prost"
 version = "0.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1707,6 +1674,39 @@ name = "regex-syntax"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08c74e62047bb2de4ff487b251e4a92e24f48745648451635cec7d591162d9f"
+
+[[package]]
+name = "rovhul"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "clap",
+ "color-eyre",
+ "console-subscriber",
+ "crossterm",
+ "futures",
+ "num-bigint",
+ "num-integer",
+ "num-prime",
+ "opentelemetry",
+ "opentelemetry-jaeger",
+ "owo-colors 4.1.0",
+ "rand",
+ "ratatui",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha2",
+ "strum",
+ "strum_macros",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+ "tui-input",
+ "uuid",
+]
 
 [[package]]
 name = "rsa"
