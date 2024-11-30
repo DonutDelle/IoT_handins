@@ -44,6 +44,9 @@ struct Args {
 
     #[arg(short, long)]
     tui_only: bool,
+
+    #[arg(short, long)]
+    port: Option<u16>,
 }
 
 fn setup_tracing(enable_jaeger: bool) {
@@ -93,8 +96,8 @@ fn input<T: FromStr>() -> Result<T, <T as FromStr>::Err> {
 }
 
 #[tokio::main]
-async fn run() -> Result<()> {
-    let peer = Arc::new(Peer::new(0, None).await);
+async fn run(args: &Args) -> Result<()> {
+    let peer = Arc::new(Peer::new(args.port.unwrap_or(0), None).await);
     peer.clone().start().await?;
     Ok(())
 }
@@ -105,7 +108,7 @@ fn main() -> Result<()> {
     let args = Args::parse();
     color_eyre::install()?;
     setup_tracing(args.jaeger);
-    run()
+    run(&args)
 }
 
 
