@@ -279,7 +279,7 @@ impl App {
         }
         // top_vert_layout.push(Length(hand_height as u16));
         // top_vert_layout.push(Length(3));
-        top_vert_layout.push(Length(15));
+        top_vert_layout.push(Length(18));
         let vertical = Layout::vertical(top_vert_layout);
         let vertical_split = vertical.split(frame.area());
   
