@@ -405,10 +405,11 @@ impl App {
     }
 
     fn colorize_log(&self, log: &str, color: &LogColor) -> Line<'static> {
+        let formatted = format!("> {}", log);
         match color {
-            LogColor::Red => Line::from(log.to_owned().clone()).red(),
-            LogColor::Blue => Line::from(log.to_owned().clone()).blue(),
-            LogColor::Green => Line::from(log.to_owned().clone()).green(),
+            LogColor::Red => Line::from(formatted.to_owned().clone()).red(),
+            LogColor::Blue => Line::from(formatted.to_owned().clone()).blue(),
+            LogColor::Green => Line::from(formatted.to_owned().clone()).green(),
         }
     }
 

@@ -118,7 +118,7 @@ impl Peer {
                     .listen(&self.get_listen_addr().await).await?;
 
         *self.listen_addr.lock().await = addr;
-        self.log_tx.lock().await.send((format!(">Listening on {}", addr),LogColor::Blue)).await?;
+        self.log_tx.lock().await.send((format!("Listening on {}", addr),LogColor::Blue)).await?;
 
         let sc = self.clone();
         tokio::spawn(async move {
@@ -216,7 +216,7 @@ impl Peer {
             }
             // Connect and ConnectReponse are handled in the socket handler. We just need the id from Connect to add to the peer set.
             Message::Connect(id, _) => {
-                self.log_tx.lock().await.send((format!(">Received connect from {}", id),LogColor::Blue)).await?;
+                self.log_tx.lock().await.send((format!("Received connect from {}", id),LogColor::Blue)).await?;
                 self.peer_set.lock().await.insert(id); 
             }
             Message::ConnectResponse(_, _) => {
@@ -293,12 +293,12 @@ impl Peer {
 
     #[instrument(skip_all, fields(id = %self.id))]
     pub async fn game_handler(self: Arc<Self>, players: Vec<PeerID>, jokers: usize) -> Result<()> {
-        self.log_tx.lock().await.send((">Starting game".to_string(), LogColor::Blue)).await?;
+        self.log_tx.lock().await.send(("Starting game".to_string(), LogColor::Blue)).await?;
         let mut rx = self.game_rx.lock().await;
         let mut mp = MentalPoker::new(jokers, self.id.clone(), players.clone());
         // let game = Arc::new(Mutex::new(Game::new(players.clone(), self.id.clone())));
 
-        self.log_tx.lock().await.send((">Shuffling...".to_string(), LogColor::Blue)).await?;
+        self.log_tx.lock().await.send(("Shuffling...".to_string(), LogColor::Blue)).await?;
         if mp.id == mp.peer_chain[0] {
             self.initial_shuffle(&mut mp).await;
         }
@@ -356,32 +356,32 @@ impl Peer {
                 }      
             }
         }
-        self.log_tx.lock().await.send(("> Done shuffling".to_string(), LogColor::Blue)).await?;
+        self.log_tx.lock().await.send(("Done shuffling".to_string(), LogColor::Blue)).await?;
         
         let mut game_lock = self.game.lock().await;
         game_lock.update_players(&players);
         game_lock.set_own_hand(mp.return_hand());
-        self.log_tx.lock().await.send(("> own hand set".to_string(), LogColor::Blue)).await?;
+        self.log_tx.lock().await.send(("own hand set".to_string(), LogColor::Blue)).await?;
 
         let mut hand_sizes = mp.hand_sizes.clone();
         hand_sizes.sort_by(|a,b| a.0.cmp(&b.0));
         let hand_sizes: Vec<usize> = hand_sizes.into_iter().map(|(_id, size)| size).collect();
         game_lock.deal_hands(hand_sizes);
-        self.log_tx.lock().await.send(("> dealt hands".to_string(), LogColor::Blue)).await?;
+        self.log_tx.lock().await.send(("dealt hands".to_string(), LogColor::Blue)).await?;
         drop(game_lock);
 
         // self.tui.lock().await.set_game(game.clone());
-        self.log_tx.lock().await.send(("> tui game sat".to_string(), LogColor::Blue)).await?;
+        self.log_tx.lock().await.send(("tui game sat".to_string(), LogColor::Blue)).await?;
 
         loop {
             let msg = rx.recv().await.expect("Could not receive message");
-            // self.log_tx.lock().await.send((format!("> game got msg: {:?}",&msg),LogColor::Green)).await?;
+            // self.log_tx.lock().await.send((format!("game got msg: {:?}",&msg),LogColor::Green)).await?;
             match msg {
                 MentalPokerMessage::GameMove(_mover, next_move) => {
                     let _move_result = self.game.lock().await.make_move(&next_move);
                     let maybe_winner = self.game.lock().await.get_winner();
                     if let Some(winner) = maybe_winner {
-                        self.log_tx.lock().await.send((format!(">{} Won!!!",winner),LogColor::Green)).await?;
+                        self.log_tx.lock().await.send((format!("{} Won!!!",winner),LogColor::Green)).await?;
                         let message = mp.reveal_all_cards();
                         self.send_many(message, &players).await?;
                         mp.has_broadcasted = true;
@@ -391,7 +391,7 @@ impl Peer {
                     if mp.has_broadcasted == false {
                         let maybe_winner = self.game.lock().await.get_winner();
                         if let Some(winner) = maybe_winner {
-                            self.log_tx.lock().await.send((format!(">{} Won!!!",winner),LogColor::Green)).await?;
+                            self.log_tx.lock().await.send((format!("{} Won!!!",winner),LogColor::Green)).await?;
                             let message = mp.reveal_all_cards();
                             self.send_many(message, &players).await?;
                             mp.has_broadcasted = true;
@@ -417,23 +417,23 @@ impl Peer {
     }
 
     async fn handle_command(self: Arc<Self>, game: Arc<Mutex<Game>>, query: String) -> Result<()>{
-        self.log_tx.lock().await.send((format!("> got command: {}",query),LogColor::Blue)).await?;
-        let cmd = query.split(' ').collect::<Vec<&str>>();
+        self.log_tx.lock().await.send((format!("got command: {}",query),LogColor::Blue)).await?;
+        let cmd = query.trim().split(' ').collect::<Vec<&str>>();
         if cmd.is_empty() {
             return Ok(())
         } 
 
         let mut game_lock = game.lock().await;
         
-        match cmd[0] {
-            "play" => {
-                let pure_numbers = cmd[1..].iter().map(|i| i.to_string().parse::<usize>().is_ok()).all(|i| i);
-                if !pure_numbers {
-                    self.log_tx.lock().await.send((">Invalid card play".to_string(),LogColor::Red)).await?;
-                    
+        match cmd.as_slice() {
+            ["play", args @ ..] => {
+                let try_parsed = args.iter().map(|i| i.parse::<usize>()).collect::<Vec<Result<usize,_>>>();
+                if try_parsed.iter().any(|i| i.is_err()) {
+                    self.log_tx.lock().await.send(("Invalid card play".to_string(),LogColor::Red)).await?;
                     return Ok(())
                 }
-                let play: Vec<Card> = cmd[1..].iter().map(|i| card_from_number(i.parse().expect("Plays are not numbers"))).collect();
+
+                let play: Vec<Card> = try_parsed.into_iter().map(Result::unwrap).map(card_from_number).collect();
 
                 let next_move = if game_lock.current_player != self.id {
                     Move::BreakIn(self.id.clone(), play)
@@ -448,7 +448,7 @@ impl Peer {
                 };
                 let move_result = game_lock.make_move(&next_move);
                 if move_result.is_err() {
-                    self.log_tx.lock().await.send((">Move not allowed".to_string(),LogColor::Red)).await?;
+                    self.log_tx.lock().await.send(("Move not allowed".to_string(),LogColor::Red)).await?;
                     return Ok(())
                 }
 
@@ -459,10 +459,10 @@ impl Peer {
 
                 Ok(())
             }
-            "pass" => {
+            ["pass"] => {
                 let move_result = game_lock.make_move(&Move::Pass(self.id.clone()));
                 if move_result.is_err() {
-                    self.log_tx.lock().await.send((">You can't pass now".to_string(),LogColor::Red)).await?;
+                    self.log_tx.lock().await.send(("You can't pass now".to_string(),LogColor::Red)).await?;
                     return Ok(())
                 }
 
@@ -471,45 +471,45 @@ impl Peer {
                 self.send_many(msg, players).await?;
                 Ok(())
             }
-            "connect" => {
-                if cmd.len() != 3 {
-                    self.log_tx.lock().await.send((">Invalid connect command".to_string(),LogColor::Red)).await?;
-                    return Ok(())
-                }
-                let parsed_addr: (Result<IpAddr,_>,Result<u16,_>) = (cmd[1].parse(), cmd[2].parse());
-                match parsed_addr {
-                    (Ok(ip), Ok(port)) => {
-                        let addr: SocketAddr = SocketAddr::new(ip, port);
-                        self.log_tx.lock().await.send((format!(">Connecting to {}",addr),LogColor::Blue)).await?;
-                        let other_id = self.connect(ip.to_string().as_str(), port).await?;
+            ["connect", ip_arg, port_arg] => {
+                let parsed_addr: (Result<IpAddr,_>,Result<u16,_>) = (ip_arg.parse(), port_arg.parse());
+                if let (Ok(ip), Ok(port)) = parsed_addr {
+                    self.log_tx.lock().await.send((format!("Connecting to {}",SocketAddr::new(ip, port)),LogColor::Blue)).await?;
+                    let other_id = self.connect(ip_arg, port).await?;
 
-                        let pl_msg = Message::GetPeerList(self.id.clone());
-                        self.send(pl_msg, &other_id).await?;
-                    },
-                    _ => {
-                        self.log_tx.lock().await.send((">Could not parse address".to_string(),LogColor::Red)).await?;
-                        return Ok(())
-                    }
+                    let pl_msg = Message::GetPeerList(self.id.clone());
+                    self.send(pl_msg, &other_id).await?;
+                } else {
+                    self.log_tx.lock().await.send(("Could not parse address".to_string(),LogColor::Red)).await?;
                 }
                 Ok(())
             }
-            "announce" => {
-                self.log_tx.lock().await.send((">Announcing game".to_string(),LogColor::Blue)).await?;
+            ["connect", port_arg] => {
+                let parsed_port: Result<u16,_> = port_arg.parse();
+                if let Ok(port) = parsed_port {
+                    self.log_tx.lock().await.send((format!("Connecting to localhost:{}",port),LogColor::Blue)).await?;
+                    let other_id = self.connect("0.0.0.0", port).await?;
+
+                    let pl_msg = Message::GetPeerList(self.id.clone());
+                    self.send(pl_msg, &other_id).await?;
+                } else {
+                    self.log_tx.lock().await.send(("Could not parse address".to_string(),LogColor::Red)).await?;
+                }
+                Ok(())
+            }
+            ["announce"] => {
+                self.log_tx.lock().await.send(("Announcing game".to_string(),LogColor::Blue)).await?;
                 self.announce_game().await?;
                 Ok(())
             }
-            "ready" => {
-                self.log_tx.lock().await.send((">Ready to play".to_string(),LogColor::Blue)).await?;
-                if cmd.len() != 2 {
-                    self.log_tx.lock().await.send((">Invalid ready command".to_string(),LogColor::Red)).await?;
-                    return Ok(())
-                }
+            ["ready", id] => {
+                self.log_tx.lock().await.send(("Ready to play".to_string(),LogColor::Blue)).await?;
                 let msg = Message::Ready(self.id.clone());
-                self.send(msg, &cmd[1].to_string()).await?;
+                self.send(msg, &id.to_string()).await?;
                 Ok(())
             }
             _ => {
-                self.log_tx.lock().await.send((">Unknown command".to_string(),LogColor::Red)).await?;
+                self.log_tx.lock().await.send(("Unknown command".to_string(),LogColor::Red)).await?;
                 Ok(())
             }
         }
