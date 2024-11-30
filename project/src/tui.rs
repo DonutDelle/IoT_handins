@@ -129,38 +129,29 @@ impl App {
     fn create_table(&self, hand: &Vec<Card>) -> Table {
         use Constraint::{Length, Fill};
 
-        let maybe_max_len = hand.iter().map(|c| c.to_string().len()).max();
-        let max_len = maybe_max_len.unwrap_or(0);
-        
-        // Order: spades, hearts, diamonds, clubs, jokers
-        let mut grouped_cards: Vec<Vec<Card>> = vec![vec![], vec![], vec![], vec![], vec![]];
-        for c in hand.iter().rev() {
-            let idx = match c {
-                Card::Card(Suit::Spades, _) => 0,
-                Card::Card(Suit::Hearts, _) => 1,
-                Card::Card(Suit::Diamonds, _) => 2,
-                Card::Card(Suit::Clubs, _) => 3,
-                Card::Joker(_) => 4,
-            };
-            grouped_cards[idx].push(c.clone());
-        }
-        let mut row_vecs: Vec<Vec<String>> = vec![vec![]; max_len];
-        while !grouped_cards.iter().all(|g| g.is_empty()) {
-            for i in 0..max_len {
-                for g in &mut grouped_cards {
-                    if let Some(c) = g.pop() {
-                        row_vecs[i].push(format!("{}) {}", c.to_number(), c));
-                    } else {
-                        row_vecs[i].push("".to_string());
-                    }
-                }
-            }
+        let mut row_vecs: Vec<Vec<String>> = vec![vec![]; 13];
+
+        for (ri, rank) in Rank::iter().enumerate() {
+           for suit in Suit::iter() {
+               let c = Card::Card(suit.clone(), rank.clone());
+               let str = if hand.contains(&c) {
+                     format!("{}) {}", c.to_number(), c)
+                } else {
+                     "".to_string()
+                };
+
+                row_vecs[ri].push(str);
+           }
         }
 
+        let jokers: Vec<&Card> = hand.iter().filter(|c| matches!(c, Card::Joker(_))).collect();
+        for (i, j) in jokers.iter().enumerate() {
+            row_vecs[i].push(format!("{}) {}", j.to_number(), j));
+        }
+        
         let widths: Vec<Constraint> = vec![Fill(1); 5];
-        let rows = row_vecs.into_iter().map(|rv| Row::new(rv)).collect::<Vec<Row>>();
+        let rows = row_vecs.into_iter().map(Row::new).collect::<Vec<Row>>();
         let table = Table::new(rows, widths);
-            // .column_spacing(5)
 
         table
     }
@@ -394,10 +385,7 @@ impl App {
         // frame.render_widget(input, vertical_split[vertical_split.len() - 1]);
         frame.render_widget(input, input_area);
 
-        // match color {LogColor::Red => Line::from(text.clone()).red(), LogColor::Blue => Line::from(text.clone()).blue(), LogColor::Green => Line::from(text.clone()).green()}
-
         // Log  
-        //self.log.push(Line::from(">This is a very long log message that should wrap".to_string().green()));
         let lines: Vec<Line<'_>> = self.log.iter().map(|(text, color)| self.colorize_log(text,color)).collect();
         let log = Paragraph::new(lines)
             .style(Style::default().fg(Color::Yellow))
@@ -466,14 +454,5 @@ impl App {
                 .style(Style::default().fg(Color::Yellow));
             frame.render_widget(card_text, *cur_box);
         }
-
-        
-
-        // let table = self.create_table(&cards);
-        // let text = Paragraph::new(table)
-        //     .style(Style::default().fg(Color::Yellow));
-            // .block(Block::default().borders(Borders::ALL).title("Input"));
-        
-        // frame.render_widget(table, inner_area);
     }
 }
