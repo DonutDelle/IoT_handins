@@ -126,7 +126,7 @@ impl App {
     } 
 
     /// Create a table with the given hand. Returns table along with minimum needed table height
-    fn create_table(&self, hand: &Vec<Card>) -> Table {
+    fn create_table(&self, hand: &[Card]) -> Table {
         use Constraint::{Length, Fill};
 
         let mut row_vecs: Vec<Vec<String>> = vec![vec![]; 13];
@@ -435,7 +435,7 @@ impl App {
         frame.render_widget(inner_block, inner_area);
     }
 
-    fn render_card_pile(&self, frame: &mut Frame, box_to_render: Rect, card_pile: &Vec<Card>) {
+    fn render_card_pile(&self, frame: &mut Frame, box_to_render: Rect, card_pile: &[Card]) {
         use Constraint::Fill;
 
         let mut cards: Vec<Card> = vec![];
@@ -458,8 +458,8 @@ impl App {
         let [top, bottom] = vert.areas(inner_area);
         let top_hori = Layout::horizontal([Fill(1), Fill(1)]);
         let bottom_hori = Layout::horizontal([Fill(1), Fill(1)]);
-        let mut top_boxes: Vec<Rect> = top_hori.areas::<2>(top).iter().map(|f| *f).collect();
-        let bottom_boxes: Vec<Rect> = bottom_hori.areas::<2>(bottom).iter().map(|f| *f).collect();
+        let mut top_boxes: Vec<Rect> = top_hori.areas::<2>(top).to_vec();
+        let bottom_boxes: Vec<Rect> = bottom_hori.areas::<2>(bottom).to_vec();
         top_boxes.extend(&bottom_boxes);
         for (c,cur_box) in cards.iter().zip(top_boxes.iter()) {
             let card_text = Paragraph::new(c.to_string())

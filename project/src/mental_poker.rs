@@ -52,7 +52,7 @@ impl MentalPoker {
         } else {
             peer_chain.len()-2
         };
-        let decrypt_cards_count = usize::max_value();
+        let decrypt_cards_count = usize::MAX;
         MentalPoker {
             keys: cardkeys,
             shuffle_key: self::key_gen(),
@@ -212,7 +212,7 @@ impl MentalPoker {
     }
 
     pub fn receive_private_card(&mut self, key: &DecryptionKey, index: &usize) {
-        if self.own_hand.contains(&index) {
+        if self.own_hand.contains(index) {
             return;
         }
         self.decrypt_cards_count -= 1;

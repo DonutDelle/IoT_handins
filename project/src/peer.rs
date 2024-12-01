@@ -331,7 +331,7 @@ impl Peer {
                         self.send(message, &mp.get_next_peer()).await?;
                     }
                 }
-                MentalPokerMessage::DealCards(ref id, keys, enc_cards, deals) => {
+                MentalPokerMessage::DealCards(ref _id, keys, enc_cards, deals) => {
                     let messages =  mp.recieve_shuffled_deck(&keys, &enc_cards, &deals);
                     for m in messages {
                         match m {
@@ -341,7 +341,7 @@ impl Peer {
                             _ => panic!("could not handle recieved cards")
                         } 
                     }
-                    if (mp.is_done()) {
+                    if mp.is_done() {
                         break;
                     }
                 }
@@ -388,7 +388,7 @@ impl Peer {
                     }
                 }
                 MentalPokerMessage::RevealCards(ls) => {
-                    if mp.has_broadcasted == false {
+                    if !mp.has_broadcasted {
                         let maybe_winner = self.game.lock().await.get_winner();
                         if let Some(winner) = maybe_winner {
                             self.log_tx.lock().await.send((format!("{} Won!!!",winner),LogColor::Green)).await?;
