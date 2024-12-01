@@ -219,10 +219,6 @@ impl App {
                 return Ok(());
             }
 
-            if let Ok(log) = self.log_rx.try_recv() {
-                self.log.push(log);
-            }
-            
             let game_lock = self.game.lock().await;
             terminal.draw(|frame| {
                 self.draw(frame, &game_lock)
@@ -239,6 +235,12 @@ impl App {
                         None
                     }
                 },
+                log = self.log_rx.recv().fuse() => {
+                    if let Some(l) = log {
+                        self.log.push(l);
+                    }
+                    None
+                }
                 _ = ticker.tick().fuse() => {
                     self.frame_counter += 1;
                     None
