@@ -2,12 +2,12 @@ use crossterm::event::{self, Event, KeyEvent, KeyEventKind, KeyCode, KeyModifier
 use futures::{FutureExt, StreamExt};
 use opentelemetry::Key;
 use rand::seq::SliceRandom;
-use ratatui::{layout::{Constraint, Layout}, text::Text, DefaultTerminal, Frame};
+use ratatui::{layout::{Constraint, Layout}, text::Text, widgets::Cell, DefaultTerminal, Frame};
 use ratatui::widgets::{Block, Row, Table, Paragraph, Borders, Wrap, Scrollbar, ScrollbarOrientation, ScrollbarState};
 use ratatui::prelude::*;
 use strum::IntoEnumIterator;
 use tui_input::{Input, InputRequest, StateChanged};
-use color_eyre::eyre::Result;
+use color_eyre::{eyre::Result, owo_colors::style};
 use rand::{thread_rng, Rng};
 use core::panic;
 use std::f64::*;
@@ -141,24 +141,31 @@ impl App {
     fn create_table(&self, hand: &[Card]) -> Table {
         use Constraint::{Length, Fill};
 
-        let mut row_vecs: Vec<Vec<String>> = vec![vec![]; 13];
+        let mut row_vecs: Vec<Vec<Cell>> = vec![vec![]; 13];
 
         for (ri, rank) in Rank::iter().enumerate() {
            for suit in Suit::iter() {
                let c = Card::Card(suit.clone(), rank.clone());
-               let str = if hand.contains(&c) {
-                     format!("{}) {}", c.to_number(), c)
+               let cell = if hand.contains(&c) {
+                     let cell_txt = format!("{: >2}) {}", c.to_number(), c);
+                     let color = match suit {
+                         Suit::Spades | Suit::Clubs => Color::White,
+                         Suit::Hearts | Suit::Diamonds => Color::Red,
+                     };
+                     Cell::from(cell_txt).style(Style::default().fg(color))
                 } else {
-                     "".to_string()
+                    Cell::from("".to_string())
                 };
 
-                row_vecs[ri].push(str);
+                row_vecs[ri].push(cell);
            }
         }
 
         let jokers: Vec<&Card> = hand.iter().filter(|c| matches!(c, Card::Joker(_))).collect();
         for (i, j) in jokers.iter().enumerate() {
-            row_vecs[i].push(format!("{}) {}", j.to_number(), j));
+            let line = format!("{}) {}", j.to_number(), j);
+            let cell = Cell::from(line).style(Style::default().fg(Color::Red));
+            row_vecs[i].push(cell);
         }
         
         let widths: Vec<Constraint> = vec![Fill(1); 5];
@@ -385,7 +392,7 @@ impl App {
         }
 
         // Hand and input
-        let horizontal_input = Layout::horizontal([Fill(3), Fill(1)]);
+        let horizontal_input = Layout::horizontal([Fill(2), Fill(1)]);
         let [inp_hand_area, log_area] = horizontal_input.areas(vertical_split[vertical_split.len() - 1]);
         let vertical_input = Layout::vertical([Fill(1), Length(3)]);
         let [hand_area, input_area] = vertical_input.areas(inp_hand_area);
@@ -484,8 +491,13 @@ impl App {
         let bottom_boxes: Vec<Rect> = bottom_hori.areas::<2>(bottom).to_vec();
         top_boxes.extend(&bottom_boxes);
         for (c,cur_box) in cards.iter().zip(top_boxes.iter()) {
+            let color = match c.suit() {
+                Some(Suit::Spades) | Some(Suit::Clubs) => Color::White,
+                Some(Suit::Hearts) | Some(Suit::Diamonds) => Color::Red,
+                None => Color::Yellow,
+            };
             let card_text = Paragraph::new(c.to_string())
-                .style(Style::default().fg(Color::Yellow));
+                .style(Style::default().fg(color));
             frame.render_widget(card_text, *cur_box);
         }
     }

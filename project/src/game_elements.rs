@@ -58,7 +58,7 @@ impl fmt::Display for Card {
                 Rank::Two => 2.to_string(),
                 _ => (rank.clone() as usize).to_string()
             };
-                write!(f, "{:0<15} - {}", suit, r)
+                write!(f, "{} {}", suit, r)
             },
             Card::Joker(_n) => write!(f, "Joker"),
         }
@@ -78,7 +78,13 @@ pub enum Suit {
 
 impl fmt::Display for Suit {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{:?}", self)
+        let s = match self {
+            Suit::Spades => "♠",
+            Suit::Hearts => "❤",
+            Suit::Diamonds => "♦",
+            Suit::Clubs => "♣",
+        };
+        write!(f, "{}", s)
     }
 }
 
