@@ -498,6 +498,7 @@ impl Peer {
                 Ok(())
             }
             ["announce"] => {
+                drop(game_lock);
                 self.log_tx.lock().await.send(("Announcing game".to_string(),LogColor::Blue)).await?;
                 self.announce_game().await?;
                 Ok(())
