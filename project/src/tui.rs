@@ -386,12 +386,22 @@ impl App {
         frame.render_widget(input, input_area);
 
         // Log  
-        let lines: Vec<Line<'_>> = self.log.iter().map(|(text, color)| self.colorize_log(text,color)).collect();
+        let wrapped_text = self.log.iter()
+            .flat_map(|(text, color)| {
+                let txt = format!("> {}", text);
+                let wrapped = textwrap::wrap(&txt, log_area.width as usize - 4);
+                wrapped.iter().map(|line| (line.to_string(), color.clone())).collect::<Vec<(String,LogColor)>>()
+            })
+            .map(|(text, color)| self.colorize_log(&text,&color)).collect();
+        let lines: Vec<Line<'_>> = wrapped_text;
+
+        let offset: u16 = lines.len().saturating_sub((log_area.height - 2).into()) as u16;
+
         let log = Paragraph::new(lines)
             .style(Style::default().fg(Color::Yellow))
             .block(Block::default().borders(Borders::ALL).title("Log"))
-            .wrap(Wrap {trim: true})
-            .scroll((self.log_scroll as u16, 0));
+            // .wrap(Wrap {trim: true})
+            .scroll((offset, 0));
         
         // Scrollbar Log
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
@@ -405,11 +415,10 @@ impl App {
     }
 
     fn colorize_log(&self, log: &str, color: &LogColor) -> Line<'static> {
-        let formatted = format!("> {}", log);
         match color {
-            LogColor::Red => Line::from(formatted.to_owned().clone()).red(),
-            LogColor::Blue => Line::from(formatted.to_owned().clone()).blue(),
-            LogColor::Green => Line::from(formatted.to_owned().clone()).green(),
+            LogColor::Red => Line::from(log.to_owned().clone()).red(),
+            LogColor::Blue => Line::from(log.to_owned().clone()).blue(),
+            LogColor::Green => Line::from(log.to_owned()).green(),
         }
     }
 
