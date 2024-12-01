@@ -37,14 +37,20 @@ fn all_cards(jokers: usize) -> Vec<Card> {
 }
 
 #[derive(Debug)]
+struct LogState {
+    pub log: Vec<(String,LogColor)>,
+    pub log_scroll: usize,
+    pub new_log: bool,
+}
+
+#[derive(Debug)]
 pub struct App {
     // Current value of the input field
     pub game: Arc<Mutex<Game>>,
     input: Input,
     should_quit: bool,
     frame_counter: usize,
-    pub log: Vec<(String,LogColor)>,
-    log_scroll: usize,
+    log_state: Mutex<LogState>,
     command_tx: Sender<String>,
     log_rx: Receiver<(String,LogColor)>,
 }
@@ -58,13 +64,19 @@ impl App {
         // for i in 1..20 {
         //     log.push(Line::from(format!("This is a log message {}", i)));
         // }
+
+        let log_state = LogState {
+            log: vec![],
+            log_scroll: 0,
+            new_log: false,
+        };
+        
         Self {
             game,
             input: "".into(),
             should_quit: false,
             frame_counter: 0,
-            log: vec![],
-            log_scroll: 0,
+            log_state: log_state.into(),
             command_tx: tx,
             log_rx: rx,
         }
@@ -189,12 +201,14 @@ impl App {
                 let _resp = self.input.handle(req);
             }
             KeyCode::Down => {
-                if self.log_scroll < self.log.len() {
-                    self.log_scroll += 1;
+                let mut lsl = self.log_state.lock().await;
+                if lsl.log_scroll < lsl.log.len() {
+                    lsl.log_scroll += 1;
                 }
             },
             KeyCode::Up => {
-                self.log_scroll = self.log_scroll.saturating_sub(1);
+                let mut lsl = self.log_state.lock().await;
+                lsl.log_scroll = lsl.log_scroll.saturating_sub(1);
             },
             KeyCode::Enter => {
                 let query = self.input.value().to_string();
@@ -220,12 +234,14 @@ impl App {
             }
 
             let game_lock = self.game.lock().await;
+            let mut log_state = self.log_state.lock().await;
             terminal.draw(|frame| {
-                self.draw(frame, &game_lock)
+                self.draw(frame, &game_lock, &mut log_state)
             })?;
 
-
             drop(game_lock);
+            drop(log_state);
+
             let ev = tokio::select! {
                 maybe_event = reader.next().fuse() => {
                     if let Some(Ok(ev)) = maybe_event {
@@ -237,7 +253,9 @@ impl App {
                 },
                 log = self.log_rx.recv().fuse() => {
                     if let Some(l) = log {
-                        self.log.push(l);
+                        let mut lsl = self.log_state.lock().await;
+                        lsl.log.push(l);
+                        lsl.new_log = true;
                     }
                     None
                 }
@@ -256,7 +274,7 @@ impl App {
         }
     }
 
-    fn draw(&self, frame: &mut Frame<'_>, game_lock: &MutexGuard<'_, Game>) {
+    fn draw(&self, frame: &mut Frame<'_>, game_lock: &MutexGuard<'_, Game>, log_state: &mut MutexGuard<'_, LogState>) {
         use Constraint::{Fill, Length, Min};
 
         let hand = &game_lock.hand;
@@ -388,7 +406,7 @@ impl App {
         frame.render_widget(input, input_area);
 
         // Log  
-        let wrapped_text = self.log.iter()
+        let wrapped_text = log_state.log.iter()
             .flat_map(|(text, color)| {
                 let txt = format!("> {}", text);
                 let wrapped = textwrap::wrap(&txt, log_area.width as usize - 4);
@@ -396,20 +414,24 @@ impl App {
             })
             .map(|(text, color)| self.colorize_log(&text,&color)).collect();
         let lines: Vec<Line<'_>> = wrapped_text;
+        let num_lines = lines.len();
 
-        let offset: u16 = lines.len().saturating_sub((log_area.height - 2).into()) as u16;
+        if log_state.new_log {
+            log_state.new_log = false;
+            log_state.log_scroll = max(num_lines.saturating_sub((log_area.height - 2).into()), 0);
+        }
 
         let log = Paragraph::new(lines)
             .style(Style::default().fg(Color::Yellow))
             .block(Block::default().borders(Borders::ALL).title("Log"))
             // .wrap(Wrap {trim: true})
-            .scroll((offset, 0));
+            .scroll((log_state.log_scroll as u16, 0));
         
         // Scrollbar Log
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .begin_symbol(Some("↑"))
             .end_symbol(Some("↓"));
-        let mut scrollbar_state = ScrollbarState::new(self.log.len()).position(self.log_scroll);
+        let mut scrollbar_state = ScrollbarState::new(num_lines).position(log_state.log_scroll);
             
         frame.render_widget(log, log_area);
 
