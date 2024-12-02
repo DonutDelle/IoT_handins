@@ -367,6 +367,7 @@ impl Peer {
         hand_sizes.sort_by(|a,b| a.0.cmp(&b.0));
         let hand_sizes: Vec<usize> = hand_sizes.into_iter().map(|(_id, size)| size).collect();
         game_lock.deal_hands(hand_sizes);
+        game_lock.deck = mp.card_list.clone();
         self.log_tx.lock().await.send(("dealt hands".to_string(), LogColor::Blue)).await?;
         drop(game_lock);
 

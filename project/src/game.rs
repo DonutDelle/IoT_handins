@@ -172,8 +172,11 @@ impl Game {
                 true
             }
             Move::BoardClear(mover, card) => {
+                if !self.deck.contains(card) {
+                    return false
+                }
                 if *mover != self.current_player {
-                    return false;
+                    return false
                 }
                 if !self.enough_cards_in_hand(mover.clone(), 1) {
                     return false
@@ -190,6 +193,9 @@ impl Game {
             }
             Move::BreakIn(mover, cards) => {
                 if cards.is_empty() {
+                    return false;
+                }
+                if cards.iter().any(|c| !self.deck.contains(c)) {
                     return false;
                 }
                 if !self.enough_cards_in_hand(mover.clone(), cards.len()) {
@@ -244,6 +250,9 @@ impl Game {
                 }
             }
             Move::PlayCards(mover, cards) => {
+                if cards.iter().any(|c| !self.deck.contains(c)) {
+                    return false;
+                }
                 if *mover != self.current_player {
                     return false;
                 }
