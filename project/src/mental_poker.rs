@@ -43,7 +43,7 @@ pub struct DecryptionKey {
 impl MentalPoker {
     pub fn new(jokers: usize, id: PeerID, peer_chain: Vec<PeerID>) -> MentalPoker {
         let mut cardkeys: Vec<(EncryptionKey, DecryptionKey)> = Vec::new();
-        let card_list: Vec<Card> = MentalPoker::create_alternative_deck(jokers);
+        let card_list: Vec<Card> = MentalPoker::create_standard_deck(jokers);
         for _ in card_list.iter() {
                 cardkeys.push(key_gen());
         }
@@ -252,7 +252,7 @@ impl MentalPoker {
 
                 for (id_check, cards_check) in reported_deals.iter() {
                     if id != id_check && cards_check.contains(&card) {
-                        return (false, Some(id.clone()))
+                        return (false, Some(id_check.clone()))
                     }
                 }
             }
