@@ -43,7 +43,7 @@ pub struct DecryptionKey {
 impl MentalPoker {
     pub fn new(jokers: usize, id: PeerID, peer_chain: Vec<PeerID>) -> MentalPoker {
         let mut cardkeys: Vec<(EncryptionKey, DecryptionKey)> = Vec::new();
-        let card_list: Vec<Card> = MentalPoker::create_standard_deck(jokers);
+        let card_list: Vec<Card> = MentalPoker::create_alternative_deck(jokers);
         for _ in card_list.iter() {
                 cardkeys.push(key_gen());
         }
@@ -237,15 +237,31 @@ impl MentalPoker {
     }
 
     pub fn confirm_cards(&self, reported_deals: HashMap<PeerID, HashSet<Card>>) -> (bool,Option<PeerID>) {
+        let mut card_distribution: HashMap<PeerID, Vec<Card>> = HashMap::new();
         for (id, indexes) in self.deals.iter() {
             for i in indexes {
                 let ser_card = &self.enc_cards[*i];
                 let card = MentalPoker::card_de_serialize(&mut ser_card.clone()).expect("could not de-ser");
+                if card_distribution.contains_key(id) {
+                    let mut vec = card_distribution.get(id).expect("should not be possible").clone();
+                    vec.push(card.clone());
+                    card_distribution.insert(id.to_string(), vec);
+                } else {
+                    card_distribution.insert(id.clone(), vec![card.clone()]);
+                }
 
                 for (id_check, cards_check) in reported_deals.iter() {
                     if id != id_check && cards_check.contains(&card) {
                         return (false, Some(id.clone()))
                     }
+                }
+            }
+        }
+        for (id, cards) in reported_deals.iter() {
+            for card in cards {
+                let true_cards = card_distribution.get(id).expect("should not be possible");
+                if !true_cards.contains(card) {
+                    return (false, Some(id.clone()))
                 }
             }
         }
