@@ -129,8 +129,8 @@ impl Game {
                     self.hand = new_hand;
                 }
                 if self.card_pile.len() >= 4 {
-                    for i in self.card_pile.len()-5..self.card_pile.len()-1 {
-                        if self.card_pile[i] != self.card_pile[i+1] {
+                    for i in self.card_pile.len()-4..self.card_pile.len()-1 {
+                        if self.card_pile[i].rank() != self.card_pile[i+1].rank() {
                             self.last_player = mover.clone();
                             self.current_player = self.players[self.turn % self.players.len()].clone();
                             return Ok(())

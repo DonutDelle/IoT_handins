@@ -223,6 +223,7 @@ impl Peer {
                 error!("Received ConnectResponse message. This should not happen!");
             },
             Message::Ready(participant) => {
+                self.log_tx.lock().await.send((format!("{} is ready", participant), LogColor::Blue)).await?;
                 let mut lock = self.ready_peers.lock().await;
                 if let Some(set) = lock.as_mut() {
                     set.insert(participant);
