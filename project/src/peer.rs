@@ -1,7 +1,9 @@
 use color_eyre::eyre::Result;
 use rand::Rng;
+use tracing_subscriber::fmt::format::Format;
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
+use std::ops::Add;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{error, warn, info, instrument, debug};
@@ -40,7 +42,9 @@ pub struct Peer {
 
     pub tui: Mutex<App>,
 
-    pub game: Arc<Mutex<Game>>
+    pub game: Arc<Mutex<Game>>,
+
+    pub messages: Mutex<usize>
 }
 
 impl Peer {
@@ -91,7 +95,8 @@ impl Peer {
             command_rx: Mutex::new(command_rx),
             log_tx: Mutex::new(log_tx),
             tui: Mutex::new(tui),
-            game
+            game,
+            messages: Mutex::new(0)
         }
     }
 
@@ -190,6 +195,9 @@ impl Peer {
     #[instrument(skip_all, fields(id = %self.id))]
     async fn handle_message(self: Arc<Self>, msg: Message, sender: &PeerID) -> Result<()> {
         info!("Handling message: {:?}", msg);
+        let mut lock = self.messages.lock().await;
+        *lock = lock.add(1);
+        drop(lock);
         match msg {
             Message::GetPeerList(_sender_id) => {
                 let mut sh = self.socket_handler.lock().await;
@@ -360,7 +368,13 @@ impl Peer {
             }
         }
         self.log_tx.lock().await.send(("Done shuffling".to_string(), LogColor::Blue)).await?;
-        
+
+        let msg_lock = self.messages.lock().await;
+        let msg_send = (*msg_lock).clone();
+        drop(msg_lock);
+
+        self.log_tx.lock().await.send((format!("Messages so far: {}", msg_send), LogColor::Blue)).await?;
+
         let mut game_lock = self.game.lock().await;
         game_lock.update_players(&players);
         game_lock.set_own_hand(mp.return_hand());
@@ -406,6 +420,13 @@ impl Peer {
                     }
                     if mp.is_done_end() {
                         mp.decrypt_unknown_cards_own_key();
+
+                        let msg_lock = self.messages.lock().await;
+                        let msg_send = (*msg_lock).clone();
+                        drop(msg_lock);
+
+                        self.log_tx.lock().await.send((format!("Messages so far: {}", msg_send), LogColor::Blue)).await?;
+
                         let winner = self.game.lock().await.get_winner().expect("winner should be known");
                         let self_reported_deals = self.game.lock().await.revealed_cards.clone();
                         let (game_is_valid, opt_cheater) = mp.confirm_cards(self_reported_deals, winner);
