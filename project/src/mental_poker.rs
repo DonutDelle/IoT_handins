@@ -84,8 +84,22 @@ impl MentalPoker {
 
     pub fn create_alternative_deck(jokers: usize) -> Vec<Card> {
         let mut card_list: Vec<Card> = Vec::new();
+
         card_list.push(Card::Card(Suit::Clubs, Rank::Two));
-        card_list.push(Card::Card(Suit::Clubs, Rank::Three));
+        card_list.push(Card::Card(Suit::Hearts, Rank::Two));
+        card_list.push(Card::Card(Suit::Diamonds, Rank::Two));
+        card_list.push(Card::Card(Suit::Spades, Rank::Two));
+
+        card_list.push(Card::Card(Suit::Clubs, Rank::Eight));
+        card_list.push(Card::Card(Suit::Hearts, Rank::Eight));
+        card_list.push(Card::Card(Suit::Diamonds, Rank::Eight));
+        card_list.push(Card::Card(Suit::Spades, Rank::Eight));
+
+        card_list.push(Card::Card(Suit::Clubs, Rank::Queen));
+        card_list.push(Card::Card(Suit::Hearts, Rank::Queen));
+        card_list.push(Card::Card(Suit::Diamonds, Rank::Queen));
+        card_list.push(Card::Card(Suit::Spades, Rank::Queen));
+
         for joker in 1..(jokers + 1) {
             card_list.push(Card::Joker(joker));
         }
