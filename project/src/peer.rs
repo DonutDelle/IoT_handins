@@ -437,6 +437,8 @@ impl Peer {
                 }
 
                 let play: Vec<Card> = try_parsed.into_iter().map(Result::unwrap).map(card_from_number).collect();
+                // let play_copy = play.clone();
+                let play_text: String = "Played cards: ".to_string() + &play.iter().map(|c| c.to_string()).collect::<Vec<String>>().join(", ");
 
                 let next_move = if game_lock.current_player != self.id {
                     Move::BreakIn(self.id.clone(), play)
@@ -454,6 +456,9 @@ impl Peer {
                     self.log_tx.lock().await.send(("Move not allowed".to_string(),LogColor::Red)).await?;
                     return Ok(())
                 }
+
+
+                self.log_tx.lock().await.send((format!("Played cards: {:?}",play_text),LogColor::Green)).await?;
 
                 let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.id.clone(), next_move));
                 // Send game move
