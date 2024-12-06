@@ -458,7 +458,7 @@ impl Peer {
                 }
 
 
-                self.log_tx.lock().await.send((format!("Played cards: {:?}",play_text),LogColor::Green)).await?;
+                self.log_tx.lock().await.send((play_text,LogColor::Green)).await?;
 
                 let msg = Message::MentalPokerMsg(MentalPokerMessage::GameMove(self.id.clone(), next_move));
                 // Send game move
