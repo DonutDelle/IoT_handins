@@ -11,6 +11,7 @@ use tokio::sync::mpsc::{Receiver, Sender};
 use ratatui::text::Line;
 use ratatui::style::*;
 use owo_colors::OwoColorize;
+use local_ip_address::local_ip;
 
 use crate::mental_poker::{self, MentalPoker};
 use crate::messages::*;
@@ -70,7 +71,8 @@ impl Peer {
             Uuid::new_v4().to_string().split('-').next().unwrap().to_string()
         };
 
-        let listen_addr = SocketAddr::new("0.0.0.0".parse().unwrap(), listen_port);
+        // let listen_addr = SocketAddr::new("0.0.0.0".parse().unwrap(), listen_port);
+        let listen_addr = SocketAddr::new(local_ip().unwrap(), listen_port);
 
         let game = Arc::new(Mutex::new(Game::new(vec![id.clone()], id.clone())));
         game.lock().await.deal_hands(vec![0]);
@@ -496,7 +498,7 @@ impl Peer {
                 let parsed_port: Result<u16,_> = port_arg.parse();
                 if let Ok(port) = parsed_port {
                     self.log_tx.lock().await.send((format!("Connecting to localhost:{}",port),LogColor::Blue)).await?;
-                    let other_id = self.connect("0.0.0.0", port).await?;
+                    let other_id = self.connect(&local_ip().unwrap().to_string(), port).await?;
 
                     let pl_msg = Message::GetPeerList(self.id.clone());
                     self.send(pl_msg, &other_id).await?;
